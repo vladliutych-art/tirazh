@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { SubmitButton } from "@/components/submit-button";
+import { VkConnectForm } from "@/components/vk-connect-form";
 import { createClient } from "@/lib/supabase/server";
 import { botUsername } from "@/lib/telegram";
 import { connectTelegram, removeAccount } from "./actions";
@@ -75,9 +76,17 @@ async function AccountsContent() {
         </form>
       </section>
 
-      <section className="card p-6 opacity-70">
+      <section className="card p-6">
         <h2 className="font-semibold">VK</h2>
-        <p className="mt-1 text-sm text-muted">Скоро: группы и страницы ВКонтакте.</p>
+        <p className="mt-1 text-sm text-muted">Группы и паблики, где вы администратор.</p>
+        <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm text-muted">
+          <li>Откройте группу → <span className="text-foreground">Управление → Дополнительно → Работа с API</span>.</li>
+          <li>
+            «Ключи доступа» → «Создать ключ». Отметьте права: <span className="text-foreground">управление сообществом, фотографии, стена, документы</span>.
+          </li>
+          <li>Скопируйте ключ и вставьте его ниже. Он хранится в зашифрованном виде и даёт доступ только к этой группе.</li>
+        </ol>
+        <VkConnectForm />
       </section>
     </div>
   );

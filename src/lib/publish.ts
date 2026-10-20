@@ -1,11 +1,14 @@
 import "server-only";
 import { CAPTION_LIMIT, MEDIA_BUCKET, type MediaItem } from "@/lib/media";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getAccountToken } from "@/lib/secrets";
 import { explainTelegramError, tg, tgUpload } from "@/lib/telegram";
+import { explainVkError, uploadPhotoForWall, vk, VkError } from "@/lib/vk";
 
 type Target = {
   id: string;
   status: string;
+  account_id: string;
   account: { platform: string; external_id: string; is_active: boolean } | null;
 };
 
@@ -23,7 +26,7 @@ export async function publishPost(postId: string) {
 
   const { data: targets } = await db
     .from("post_targets")
-    .select("id, status, account:social_accounts(platform, external_id, is_active)")
+    .select("id, status, account_id, account:social_accounts(platform, external_id, is_active)")
     .eq("post_id", postId)
     .returns<Target[]>();
 
@@ -75,7 +78,54 @@ async function publishTo(target: Target, text: string, media: LoadedMedia[]) {
     }
   }
 
+  if (account.platform === "vk") {
+    try {
+      const token = await getAccountToken(target.account_id);
+      if (!token) return failed("Ключ VK не найден. Подключите группу заново.");
+      const { postId, note } = await publishToVk(token, Number(account.external_id), text, media);
+      return {
+        status: "published",
+        error: note,
+        external_post_id: String(postId),
+        published_at: new Date().toISOString(),
+      };
+    } catch (err) {
+      return failed(explainVkError(err));
+    }
+  }
+
   return failed(`Публикация в ${account.platform} пока не поддерживается.`);
+}
+
+// VK по ключу сообщества: текст + фото (если VK их примет). Видео ключ сообщества не умеет.
+async function publishToVk(token: string, groupId: number, text: string, media: LoadedMedia[]) {
+  const notes: string[] = [];
+  const attachments: string[] = [];
+
+  for (const m of media.filter((x) => x.kind === "photo")) {
+    try {
+      attachments.push(await uploadPhotoForWall(token, m.blob, m.filename));
+    } catch (err) {
+      console.error("vk photo upload failed", err);
+      notes.push("VK не принял фото — пост вышел без них");
+      break;
+    }
+  }
+  if (media.some((m) => m.kind === "video")) notes.push("видео в VK пока не поддерживаются — пост вышел без видео");
+
+  if (!text && !attachments.length) throw new VkError(0, "нечего публиковать: нет текста, а фото и видео VK не принял.");
+
+  const res = await vk<{ post_id: number }>("wall.post", token, {
+    owner_id: -groupId,
+    from_group: 1,
+    message: text || undefined,
+    attachments: attachments.join(",") || undefined,
+  });
+  return { postId: res.post_id, note: notes.length ? capitalize(notes.join("; ")) + "." : null };
+}
+
+function capitalize(s: string) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 // Текст без медиа — обычное сообщение. Одно медиа — фото/видео с подписью.
