@@ -13,6 +13,7 @@ export default function AppLayout({ children }: LayoutProps<"/app">) {
           <Link href="/app" className="text-lg font-bold tracking-tight">Тираж</Link>
           <nav className="flex gap-4 text-sm font-medium">
             <Link href="/app" className="hover:text-accent">Публикации</Link>
+            <Link href="/app/studio" className="hover:text-accent">Видеостудия</Link>
             <Link href="/app/accounts" className="hover:text-accent">Аккаунты</Link>
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">

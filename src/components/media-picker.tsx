@@ -50,20 +50,10 @@ export function MediaPicker({ userId, value, onChange }: Props) {
   }
 
   async function upload(file: File, id: string, kind: MediaItem["kind"], previewUrl: string) {
-    const ext = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : kind === "video" ? "mp4" : "jpg";
-    const path = `${userId}/${id}.${ext}`;
-    const [meta, { error }] = await Promise.all([
-      kind === "video" ? readVideoMeta(previewUrl) : readImageMeta(previewUrl),
-      createClient().storage.from(MEDIA_BUCKET).upload(path, file, { contentType: file.type }),
-    ]);
-
+    const item = await uploadMediaFile(file, userId, id, kind, previewUrl).catch(() => null);
     onChange((prev) =>
       prev.map((p) =>
-        p.id !== id
-          ? p
-          : error
-            ? { ...p, status: "error", error: "Не загрузилось" }
-            : { ...p, status: "ready", item: { path, kind, mime: file.type, size: file.size, ...meta } },
+        p.id !== id ? p : item ? { ...p, status: "ready", item } : { ...p, status: "error", error: "Не загрузилось" },
       ),
     );
   }
@@ -127,6 +117,24 @@ export function MediaPicker({ userId, value, onChange }: Props) {
       </button>
     </div>
   );
+}
+
+// Загружает файл в личную папку хранилища и возвращает описание для поста.
+export async function uploadMediaFile(
+  file: File,
+  userId: string,
+  id: string,
+  kind: MediaItem["kind"],
+  previewUrl: string,
+): Promise<MediaItem> {
+  const ext = file.name.includes(".") ? file.name.split(".").pop()!.toLowerCase() : kind === "video" ? "mp4" : "jpg";
+  const path = `${userId}/${id}.${ext}`;
+  const [meta, { error }] = await Promise.all([
+    kind === "video" ? readVideoMeta(previewUrl) : readImageMeta(previewUrl),
+    createClient().storage.from(MEDIA_BUCKET).upload(path, file, { contentType: file.type }),
+  ]);
+  if (error) throw error;
+  return { path, kind, mime: file.type, size: file.size, ...meta };
 }
 
 function readImageMeta(url: string): Promise<{ width?: number; height?: number }> {

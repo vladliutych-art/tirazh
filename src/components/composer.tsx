@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { createAndPublish, type ComposeState } from "@/app/app/actions";
 import { MediaPicker, type PickedMedia } from "@/components/media-picker";
@@ -7,9 +8,22 @@ import { CAPTION_LIMIT, TEXT_LIMIT } from "@/lib/media";
 
 type Account = { id: string; title: string; platform: string };
 
-export function Composer({ accounts, userId }: { accounts: Account[]; userId: string }) {
-  const [text, setText] = useState("");
-  const [media, setMedia] = useState<PickedMedia[]>([]);
+export function Composer({
+  accounts,
+  userId,
+  initialMedia = [],
+  initialText = "",
+  historyOnPage = true,
+}: {
+  accounts: Account[];
+  userId: string;
+  initialMedia?: PickedMedia[];
+  initialText?: string;
+  /** false — на странице нет истории, показываем ссылку на «Публикации». */
+  historyOnPage?: boolean;
+}) {
+  const [text, setText] = useState(initialText);
+  const [media, setMedia] = useState<PickedMedia[]>(initialMedia);
   const [scheduled, setScheduled] = useState(false);
   const [when, setWhen] = useState("");
   const [state, action, pending] = useActionState<ComposeState, FormData>(async (prev, formData) => {
@@ -99,8 +113,21 @@ export function Composer({ accounts, userId }: { accounts: Account[]; userId: st
       </div>
       {hasErrors && <p className="text-sm text-danger">Уберите файлы с ошибкой, чтобы опубликовать.</p>}
       {state?.error && <p className="text-sm text-danger">{state.error}</p>}
-      {state?.ok === "published" && <p className="text-sm text-success">Готово! Результат по каждой соцсети — ниже.</p>}
-      {state?.ok === "scheduled" && <p className="text-sm text-success">Запланировано. Пост выйдет сам в указанное время.</p>}
+      {state?.ok === "published" && (
+        <p className="text-sm text-success">
+          {historyOnPage ? (
+            "Готово! Результат по каждой соцсети — ниже."
+          ) : (
+            <>Готово! Результат по каждой соцсети — в <Link href="/app" className="link">«Публикациях»</Link>.</>
+          )}
+        </p>
+      )}
+      {state?.ok === "scheduled" && (
+        <p className="text-sm text-success">
+          Запланировано. Пост выйдет сам в указанное время
+          {!historyOnPage && <> — его видно в <Link href="/app" className="link">«Публикациях»</Link></>}.
+        </p>
+      )}
       <button type="submit" disabled={pending || uploading || hasErrors} className="btn-primary">
         {pending
           ? scheduled ? "Сохраняем…" : "Публикуем…"
