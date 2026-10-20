@@ -4,7 +4,7 @@ import { Composer } from "@/components/composer";
 import { LocalTime } from "@/components/local-time";
 import { ScheduledList } from "@/components/scheduled-list";
 import { SubmitButton } from "@/components/submit-button";
-import { getCurrentProject } from "@/lib/projects";
+import { canEdit, getCurrentProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import { deleteUnpublished, retryPost } from "./actions";
 
@@ -54,6 +54,7 @@ async function PostsContent() {
   const supabase = await createClient();
   const [{ data: claims }, project] = await Promise.all([supabase.auth.getClaims(), getCurrentProject()]);
   const userId = claims?.claims?.sub as string;
+  const editable = canEdit(project.role);
   const columns =
     "id, text, media, status, created_at, scheduled_at, approval_status, approval_comment, post_targets(id, status, error, social_accounts(title))";
   const [{ data: accounts }, { data: drafts }, { data: scheduled }, { data: posts }] = await Promise.all([
@@ -84,7 +85,9 @@ async function PostsContent() {
 
   return (
     <div className="space-y-8">
-      {accounts?.length ? (
+      {!editable ? (
+        <div className="card p-4 text-sm text-muted">У вас роль «Наблюдатель» в этом проекте: можно смотреть посты и календарь, но не менять их.</div>
+      ) : accounts?.length ? (
         <Composer accounts={accounts} userId={userId} project={project} />
       ) : (
         <div className="card p-6 text-sm">
@@ -106,13 +109,13 @@ async function PostsContent() {
                       .join(" · ") || "Аккаунты не выбраны"}
                   </p>
                 </div>
-                <div className="flex gap-3 text-sm">
+                {editable && <div className="flex gap-3 text-sm">
                   <Link href={`/app/posts/${d.id}`} className="font-medium text-accent hover:underline">Открыть</Link>
                   <form action={deleteUnpublished}>
                     <input type="hidden" name="id" value={d.id} />
                     <SubmitButton pendingText="Удаляем…" className="text-muted hover:text-danger disabled:opacity-60">Удалить</SubmitButton>
                   </form>
-                </div>
+                </div>}
               </li>
             ))}
           </ul>
@@ -123,6 +126,7 @@ async function PostsContent() {
         <section className="space-y-3">
           <h2 className="font-semibold">Запланировано</h2>
           <ScheduledList
+            editable={editable}
             posts={scheduled.map((p) => ({
               id: p.id,
               text: p.text,
@@ -146,7 +150,7 @@ async function PostsContent() {
                 <div className="flex items-center gap-3 text-sm">
                   <span className={`font-medium ${status.className}`}>{status.label}</span>
                   <span className="text-muted"><LocalTime iso={post.scheduled_at ?? post.created_at} /></span>
-                  {(post.status === "failed" || post.status === "partial") && (
+                  {editable && (post.status === "failed" || post.status === "partial") && (
                     <form action={retryPost} className="ml-auto">
                       <input type="hidden" name="id" value={post.id} />
                       <SubmitButton pendingText="Повторяем…" className="text-sm font-medium text-accent hover:underline disabled:opacity-60">Повторить</SubmitButton>

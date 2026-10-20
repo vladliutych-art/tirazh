@@ -14,12 +14,13 @@ import { explainVkError, groupForToken } from "@/lib/vk";
 export async function connectTelegram() {
   const userId = await getUserId();
   if (!userId) redirect("/login");
+  const project = await getCurrentProject();
+  if (project.role !== "owner") return;
 
   const code = randomBytes(16).toString("hex");
   // Старые коды не удаляем отдельным запросом: они истекают сами.
   const db = createAdminClient();
   // Каналы, добавленные после этой привязки, попадут в текущий проект.
-  const project = await getCurrentProject();
   const { error } = await db.from("telegram_link_codes").insert({ code, user_id: userId, project_id: project.id });
   if (error) throw new Error("Не удалось создать ссылку привязки");
 
@@ -46,6 +47,9 @@ export async function connectVk(_prev: VkConnectState, formData: FormData): Prom
     return { error: "Это не похоже на ключ доступа VK. Скопируйте ключ целиком." };
   }
 
+  const project = await getCurrentProject();
+  if (project.role !== "owner") return { error: "Подключать каналы может только владелец проекта." };
+
   let group;
   try {
     group = await groupForToken(token);
@@ -53,7 +57,6 @@ export async function connectVk(_prev: VkConnectState, formData: FormData): Prom
     return { error: explainVkError(err) };
   }
 
-  const project = await getCurrentProject();
   const db = createAdminClient();
   const { data: account, error } = await db
     .from("social_accounts")

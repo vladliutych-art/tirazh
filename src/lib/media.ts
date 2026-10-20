@@ -33,7 +33,9 @@ export function mediaKind(mime: string): MediaItem["kind"] | null {
 }
 
 // Проверка списка медиа, пришедшего из формы: только свои файлы и допустимые типы.
-export function parseMedia(raw: unknown, userId: string): MediaItem[] | string {
+// allowed — пути, которые уже были в посте (их мог загрузить другой участник проекта).
+export function parseMedia(raw: unknown, userId: string, allowed: Set<string> = new Set()): MediaItem[] | string {
+  const ok = (p: string) => (p.startsWith(`${userId}/`) || allowed.has(p)) && !p.includes("..");
   if (raw == null || raw === "") return [];
   let items: unknown;
   try {
@@ -46,12 +48,12 @@ export function parseMedia(raw: unknown, userId: string): MediaItem[] | string {
 
   const result: MediaItem[] = [];
   for (const it of items as Partial<MediaItem>[]) {
-    if (typeof it?.path !== "string" || !it.path.startsWith(`${userId}/`) || it.path.includes("..")) {
+    if (typeof it?.path !== "string" || !ok(it.path)) {
       return "Файл не найден. Загрузите его заново.";
     }
     const kind = typeof it.mime === "string" ? mediaKind(it.mime) : null;
     if (!kind) return "Неподдерживаемый тип файла.";
-    const cover = typeof it.cover === "string" && it.cover.startsWith(`${userId}/`) && !it.cover.includes("..") ? it.cover : undefined;
+    const cover = typeof it.cover === "string" && ok(it.cover) ? it.cover : undefined;
     result.push({
       cover: kind === "video" ? cover : undefined,
       path: it.path,

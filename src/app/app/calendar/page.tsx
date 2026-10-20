@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { CalendarView, type CalendarPost } from "@/components/calendar-view";
-import { getCurrentProject } from "@/lib/projects";
+import { canEdit, getCurrentProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Календарь — Тираж" };
@@ -65,7 +65,7 @@ async function CalendarContent({ searchParams }: Pick<PageProps<"/app/calendar">
     hasMedia: (p.media ?? []).length > 0,
   }));
 
-  return <CalendarView posts={posts} view={view} anchor={anchor} />;
+  return <CalendarView posts={posts} view={view} anchor={anchor} editable={canEdit(project.role)} />;
 }
 
 function firstPublished(p: Row) {

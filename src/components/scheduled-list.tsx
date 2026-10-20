@@ -15,7 +15,7 @@ export type ScheduledPost = {
 };
 
 // Запланированные посты, сгруппированные по дням в часовом поясе пользователя.
-export function ScheduledList({ posts }: { posts: ScheduledPost[] }) {
+export function ScheduledList({ posts, editable }: { posts: ScheduledPost[]; editable: boolean }) {
   const dayFormat = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long" });
   const timeFormat = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
 
@@ -43,7 +43,7 @@ export function ScheduledList({ posts }: { posts: ScheduledPost[] }) {
                   </p>
                   <ApprovalBadge post={post} />
                 </div>
-                <div className="flex gap-3 text-sm">
+                {editable && <div className="flex gap-3 text-sm">
                   <Link href={`/app/posts/${post.id}`} className="font-medium hover:text-accent">Изменить</Link>
                   {(post.approval === null || post.approval === "approved") && (
                     <form action={publishScheduledNow}>
@@ -59,7 +59,7 @@ export function ScheduledList({ posts }: { posts: ScheduledPost[] }) {
                       Отменить
                     </SubmitButton>
                   </form>
-                </div>
+                </div>}
               </li>
             ))}
           </ul>

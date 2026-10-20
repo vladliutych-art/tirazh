@@ -17,5 +17,7 @@ export async function GET(request: NextRequest) {
     ok = !(await supabase.auth.verifyOtp({ token_hash: tokenHash, type })).error;
   }
 
-  return NextResponse.redirect(new URL(ok ? "/app" : "/login?error=confirm", origin));
+  const next = searchParams.get("next") ?? "";
+  const target = next.startsWith("/") && !next.startsWith("//") ? next : "/app";
+  return NextResponse.redirect(new URL(ok ? target : "/login?error=confirm", origin));
 }

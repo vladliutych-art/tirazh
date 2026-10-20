@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { parseTexts, visibleLength } from "@/lib/formatting";
 import { MEDIA_BUCKET, parseMedia, TEXT_LIMIT } from "@/lib/media";
 import { publishPost } from "@/lib/publish";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, getUserId } from "@/lib/supabase/server";
 
 export type ComposeState = { error?: string; ok?: "published" | "scheduled" | "draft" | "approval"; postId?: string } | undefined;
@@ -24,7 +25,20 @@ export async function savePost(_prev: ComposeState, formData: FormData): Promise
   const intent = (String(formData.get("intent") ?? "publish") as Intent);
   const text = String(formData.get("text") ?? "").trim();
   const accountIds = formData.getAll("accounts").map(String);
-  const media = parseMedia(formData.get("media"), userId);
+  const supabase = await createClient();
+
+  // Пост для существующего: только черновик или запланированный, и только с правом редактирования (RLS).
+  const { data: old } = postId
+    ? await supabase
+        .from("posts")
+        .select("text, texts, media, approval_status")
+        .eq("id", postId)
+        .in("status", ["draft", "scheduled"])
+        .maybeSingle()
+    : { data: null };
+  if (postId && !old) return { error: "Пост уже опубликован или удалён. Обновите страницу." };
+
+  const media = parseMedia(formData.get("media"), userId, new Set(allPaths((old?.media ?? []) as MediaRef[])));
   if (typeof media === "string") return { error: media };
   const texts = parseTexts(formData.get("texts"));
   for (const t of [text, ...Object.values(texts)]) {
@@ -48,8 +62,7 @@ export async function savePost(_prev: ComposeState, formData: FormData): Promise
     }
   }
 
-  const supabase = await createClient();
-  // RLS: проект должен быть своим.
+  // RLS: проект должен быть доступен пользователю.
   const { data: project } = await supabase.from("projects").select("id, approval_required").eq("id", projectId).maybeSingle();
   if (!project) return { error: "Проект не найден. Обновите страницу." };
 
@@ -58,17 +71,6 @@ export async function savePost(_prev: ComposeState, formData: FormData): Promise
     const { data: own } = await supabase.from("social_accounts").select("id").eq("project_id", project.id).in("id", accountIds);
     if ((own ?? []).length !== accountIds.length) return { error: "Часть аккаунтов из другого проекта. Обновите страницу." };
   }
-
-  // Пост для существующего: только свой черновик или запланированный (RLS + фильтр по статусу).
-  const { data: old } = postId
-    ? await supabase
-        .from("posts")
-        .select("text, texts, media, approval_status")
-        .eq("id", postId)
-        .in("status", ["draft", "scheduled"])
-        .maybeSingle()
-    : { data: null };
-  if (postId && !old) return { error: "Пост уже опубликован или удалён. Обновите страницу." };
 
   // Согласование: одобрение сохраняется, только если содержимое не менялось.
   const contentSame =
@@ -99,7 +101,7 @@ export async function savePost(_prev: ComposeState, formData: FormData): Promise
     await supabase.from("post_targets").delete().eq("post_id", postId);
     const { error } = await supabase.from("posts").update(fields).eq("id", postId).in("status", ["draft", "scheduled"]);
     if (error) return { error: "Не удалось сохранить пост." };
-    await removeUnusedFiles(old.media as { path: string }[], media);
+    await removeUnusedFiles(old.media as MediaRef[], media);
     id = postId;
   } else {
     const { data: post, error } = await supabase
@@ -135,10 +137,15 @@ export async function savePost(_prev: ComposeState, formData: FormData): Promise
 export async function retryPost(formData: FormData) {
   const postId = String(formData.get("id") ?? "");
   const supabase = await createClient();
-  // Проверяем владельца через RLS, прежде чем публиковать секретным ключом.
-  const { data: post } = await supabase.from("posts").select("id").eq("id", postId).maybeSingle();
-  if (!post) return;
-  await publishPost(post.id);
+  // Повторить может только тот, кто вправе править пост (RLS на update), — до публикации секретным ключом.
+  const { data: claimed } = await supabase
+    .from("posts")
+    .update({ status: "publishing" })
+    .eq("id", postId)
+    .in("status", ["failed", "partial"])
+    .select("id");
+  if (!claimed?.length) return;
+  await publishPost(postId);
   revalidatePath("/app");
 }
 
@@ -170,18 +177,24 @@ export async function deleteUnpublished(formData: FormData) {
     .in("status", ["draft", "scheduled"])
     .select("media")
     .maybeSingle();
-  if (post) await removeUnusedFiles(post.media as { path: string }[], []);
+  if (post) await removeUnusedFiles(post.media as MediaRef[], []);
   revalidatePath("/app");
   if (formData.get("from") === "editor") redirect("/app");
 }
 
-async function removeUnusedFiles(before: { path: string; cover?: string }[] | null, after: { path: string; cover?: string }[]) {
-  const all = (list: { path: string; cover?: string }[]) => list.flatMap((m) => (m.cover ? [m.path, m.cover] : [m.path]));
-  const keep = new Set(all(after));
-  const paths = all(before ?? []).filter((p) => !keep.has(p));
+type MediaRef = { path: string; cover?: string };
+
+function allPaths(list: MediaRef[]) {
+  return list.flatMap((m) => (m.cover ? [m.path, m.cover] : [m.path]));
+}
+
+// Вызывается только после проверки прав через RLS. Файлы могли загрузить разные
+// участники проекта (каждый в свою папку), поэтому удаляем секретным ключом.
+async function removeUnusedFiles(before: MediaRef[] | null, after: MediaRef[]) {
+  const keep = new Set(allPaths(after));
+  const paths = allPaths(before ?? []).filter((p) => !keep.has(p));
   if (!paths.length) return;
-  const supabase = await createClient();
-  await supabase.storage.from(MEDIA_BUCKET).remove(paths);
+  await createAdminClient().storage.from(MEDIA_BUCKET).remove(paths);
 }
 
 // Перенос запланированного поста на другую дату (из календаря).

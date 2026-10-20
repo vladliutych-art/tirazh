@@ -11,7 +11,7 @@ export type ReviewState = { error?: string; done?: "approved" | "changes" } | un
 
 async function findPost(token: string, postId: string) {
   const db = createAdminClient();
-  const { data: project } = await db.from("projects").select("id, user_id, name").eq("review_token", token).maybeSingle();
+  const { data: project } = await db.from("projects").select("id, name").eq("review_token", token).maybeSingle();
   if (!project) return null;
   const { data: post } = await db
     .from("posts")
@@ -47,15 +47,19 @@ export async function decide(_prev: ReviewState, formData: FormData): Promise<Re
 
 // Сообщаем SMM-щику в Telegram через бота «Тиража».
 async function notifyOwner(
-  project: { user_id: string; name: string },
+  project: { id: string; name: string },
   text: string,
   postId: string,
   decision: "approved" | "changes",
   comment: string,
 ) {
   const db = createAdminClient();
-  const { data: link } = await db.from("telegram_links").select("tg_user_id").eq("user_id", project.user_id).maybeSingle();
-  if (!link) return;
+  const { data: team } = await db.from("project_members").select("user_id").eq("project_id", project.id).in("role", ["owner", "editor"]);
+  const { data: links } = await db
+    .from("telegram_links")
+    .select("tg_user_id")
+    .in("user_id", (team ?? []).map((m) => m.user_id));
+  if (!links?.length) return;
   const preview = toPlainText(text).replace(/\s+/g, " ").slice(0, 80) || "пост без текста";
   const head =
     decision === "approved"
@@ -64,5 +68,5 @@ async function notifyOwner(
   const lines = [head, `«${preview}${text.length > 80 ? "…" : ""}»`];
   if (comment) lines.push("", `Комментарий: ${comment}`);
   lines.push("", `${process.env.NEXT_PUBLIC_SITE_URL}/app/posts/${postId}`);
-  await tg("sendMessage", { chat_id: link.tg_user_id, text: lines.join("\n") }).catch(() => {});
+  await Promise.all(links.map((l) => tg("sendMessage", { chat_id: l.tg_user_id, text: lines.join("\n") }).catch(() => {})));
 }

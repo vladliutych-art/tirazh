@@ -29,7 +29,7 @@ const statusStyle: Record<string, string> = {
 };
 
 // Календарь в часовом поясе пользователя: группировка по местным дням идёт в браузере.
-export function CalendarView({ posts, view, anchor }: { posts: CalendarPost[]; view: View; anchor: string }) {
+export function CalendarView({ posts, view, anchor, editable }: { posts: CalendarPost[]; view: View; anchor: string; editable: boolean }) {
   const router = useRouter();
   const [pendingMove, startMove] = useTransition();
   const [dragId, setDragId] = useState<string | null>(null);
@@ -122,7 +122,7 @@ export function CalendarView({ posts, view, anchor }: { posts: CalendarPost[]; v
                   >
                     {day.getDate()}
                   </span>
-                  {!past && (
+                  {!past && editable && (
                     <Link
                       href={`/app/posts/new?at=${encodeURIComponent(atTen(day).toISOString())}`}
                       className="rounded px-1.5 text-sm text-muted opacity-0 hover:bg-background hover:text-accent group-hover:opacity-100 focus:opacity-100"
@@ -133,21 +133,21 @@ export function CalendarView({ posts, view, anchor }: { posts: CalendarPost[]; v
                   )}
                 </div>
                 {list.map((p) => (
-                  <PostChip key={p.id} post={p} expanded={view === "week"} onDragStart={() => setDragId(p.id)} onDragEnd={() => setDragId(null)} />
+                  <PostChip key={p.id} post={p} editable={editable} expanded={view === "week"} onDragStart={() => setDragId(p.id)} onDragEnd={() => setDragId(null)} />
                 ))}
               </div>
             );
           })}
         </div>
       </div>
-      <p className="text-xs text-muted">Запланированный пост можно перетащить на другой день — время сохранится. «+» в дне — новый пост на эту дату.</p>
+      {editable && <p className="text-xs text-muted">Запланированный пост можно перетащить на другой день — время сохранится. «+» в дне — новый пост на эту дату.</p>}
     </div>
   );
 }
 
-function PostChip({ post, expanded, onDragStart, onDragEnd }: { post: CalendarPost; expanded: boolean; onDragStart: () => void; onDragEnd: () => void }) {
+function PostChip({ post, editable: canEditPosts, expanded, onDragStart, onDragEnd }: { post: CalendarPost; editable: boolean; expanded: boolean; onDragStart: () => void; onDragEnd: () => void }) {
   const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" }).format(new Date(post.at));
-  const editable = post.status === "scheduled" || post.status.startsWith("approval_");
+  const editable = canEditPosts && (post.status === "scheduled" || post.status.startsWith("approval_"));
   const body = (
     <>
       <span className="font-semibold tabular-nums" suppressHydrationWarning>{time}</span>{" "}

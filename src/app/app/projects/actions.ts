@@ -4,7 +4,8 @@ import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { PROJECT_COOKIE } from "@/lib/projects";
+import { MEDIA_BUCKET } from "@/lib/media";
+import { getProjects, getRole, PROJECT_COOKIE, type Role } from "@/lib/projects";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, getUserId } from "@/lib/supabase/server";
 
@@ -12,12 +13,14 @@ async function setCurrent(projectId: string) {
   (await cookies()).set(PROJECT_COOKIE, projectId, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax" });
 }
 
+async function isOwner(projectId: string) {
+  return (await getRole(projectId)) === "owner";
+}
+
 export async function switchProject(formData: FormData) {
   const id = String(formData.get("project") ?? "");
-  const supabase = await createClient();
-  // RLS: переключиться можно только на свой проект.
-  const { data } = await supabase.from("projects").select("id").eq("id", id).maybeSingle();
-  if (data) await setCurrent(data.id);
+  // Переключиться можно только на проект, где пользователь — участник.
+  if (await getRole(id)) await setCurrent(id);
   revalidatePath("/app", "layout");
 }
 
@@ -38,6 +41,7 @@ export async function createProject(_prev: ProjectFormState, formData: FormData)
   redirect("/app/projects");
 }
 
+// Переименование и согласование — только владелец (RLS на update это и проверяет).
 export async function renameProject(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   const name = String(formData.get("name") ?? "").trim().slice(0, 80);
@@ -50,6 +54,7 @@ export async function renameProject(formData: FormData) {
 export async function setApproval(formData: FormData) {
   const id = String(formData.get("id") ?? "");
   const on = formData.get("on") === "1";
+  if (!(await isOwner(id))) return;
   const supabase = await createClient();
   await supabase.from("projects").update({ approval_required: on }).eq("id", id);
   if (!on) {
@@ -63,21 +68,15 @@ export async function setApproval(formData: FormData) {
   revalidatePath("/app", "layout");
 }
 
-// Секрет ссылки читает только сервер, и только после проверки владельца.
-async function ownedProjectId(id: string) {
-  const supabase = await createClient();
-  const { data } = await supabase.from("projects").select("id").eq("id", id).maybeSingle();
-  return data?.id ?? null;
-}
-
+// Секрет ссылки клиента выдаём только владельцу.
 export async function getReviewLink(id: string): Promise<string | null> {
-  if (!(await ownedProjectId(id))) return null;
+  if (!(await isOwner(id))) return null;
   const { data } = await createAdminClient().from("projects").select("review_token").eq("id", id).single();
   return data ? `${process.env.NEXT_PUBLIC_SITE_URL}/review/${data.review_token}` : null;
 }
 
 export async function regenerateReviewLink(id: string): Promise<string | null> {
-  if (!(await ownedProjectId(id))) return null;
+  if (!(await isOwner(id))) return null;
   const token = randomBytes(18).toString("hex");
   await createAdminClient().from("projects").update({ review_token: token }).eq("id", id);
   return `${process.env.NEXT_PUBLIC_SITE_URL}/review/${token}`;
@@ -85,18 +84,80 @@ export async function regenerateReviewLink(id: string): Promise<string | null> {
 
 export async function deleteProject(formData: FormData) {
   const id = String(formData.get("id") ?? "");
-  const supabase = await createClient();
-  const { count } = await supabase.from("projects").select("id", { count: "exact", head: true });
-  if ((count ?? 0) <= 1) return; // последний проект не удаляем
+  const { projects } = await getProjects();
+  if (projects.find((p) => p.id === id)?.role !== "owner") return;
+  if (projects.filter((p) => p.role === "owner").length <= 1) return; // последний свой проект не удаляем
 
-  // Посты удалятся каскадом, а их файлы в хранилище — нет: убираем их сами.
-  const { data: posts } = await supabase.from("posts").select("media").eq("project_id", id);
+  // Посты удалятся каскадом, а их файлы в хранилище (у разных участников) — нет.
+  const db = createAdminClient();
+  const { data: posts } = await db.from("posts").select("media").eq("project_id", id);
   const paths = (posts ?? []).flatMap((p) =>
     ((p.media ?? []) as { path: string; cover?: string }[]).flatMap((m) => (m.cover ? [m.path, m.cover] : [m.path])),
   );
-  if (paths.length) await supabase.storage.from("media").remove(paths);
+  const { data: project } = await db.from("projects").select("logo_path").eq("id", id).single();
+  if (project?.logo_path) paths.push(project.logo_path);
+  if (paths.length) await db.storage.from(MEDIA_BUCKET).remove(paths);
 
+  const supabase = await createClient();
   await supabase.from("projects").delete().eq("id", id);
   (await cookies()).delete(PROJECT_COOKIE);
   revalidatePath("/app", "layout");
+}
+
+// --- команда ---
+
+export async function createInvite(projectId: string, role: Role): Promise<{ url?: string; error?: string }> {
+  const userId = await getUserId();
+  if (!userId || !(await isOwner(projectId))) return { error: "Приглашать может только владелец проекта." };
+  if (role !== "editor" && role !== "viewer") return { error: "Неверная роль." };
+  const token = randomBytes(18).toString("hex");
+  const { error } = await createAdminClient()
+    .from("project_invites")
+    .insert({ token, project_id: projectId, role, created_by: userId });
+  if (error) return { error: "Не удалось создать приглашение." };
+  revalidatePath("/app/projects");
+  return { url: `${process.env.NEXT_PUBLIC_SITE_URL}/invite/${token}` };
+}
+
+export async function revokeInvite(formData: FormData) {
+  const projectId = String(formData.get("project_id") ?? "");
+  const token = String(formData.get("token") ?? "");
+  if (!(await isOwner(projectId))) return;
+  await createAdminClient().from("project_invites").delete().eq("token", token).eq("project_id", projectId).is("used_by", null);
+  revalidatePath("/app/projects");
+}
+
+export async function changeRole(formData: FormData) {
+  const projectId = String(formData.get("project_id") ?? "");
+  const memberId = String(formData.get("user_id") ?? "");
+  const role = String(formData.get("role") ?? "");
+  if (!(await isOwner(projectId)) || (role !== "editor" && role !== "viewer")) return;
+  // Роль владельца не меняем.
+  await createAdminClient()
+    .from("project_members")
+    .update({ role })
+    .eq("project_id", projectId)
+    .eq("user_id", memberId)
+    .neq("role", "owner");
+  revalidatePath("/app", "layout");
+}
+
+export async function removeMember(formData: FormData) {
+  const projectId = String(formData.get("project_id") ?? "");
+  const memberId = String(formData.get("user_id") ?? "");
+  if (!(await isOwner(projectId))) return;
+  await createAdminClient().from("project_members").delete().eq("project_id", projectId).eq("user_id", memberId).neq("role", "owner");
+  revalidatePath("/app", "layout");
+}
+
+export async function leaveProject(formData: FormData) {
+  const projectId = String(formData.get("project_id") ?? "");
+  const userId = await getUserId();
+  if (!userId) return;
+  const role = await getRole(projectId);
+  if (!role || role === "owner") return; // владелец не уходит из своего проекта — только удаляет его
+  await createAdminClient().from("project_members").delete().eq("project_id", projectId).eq("user_id", userId);
+  (await cookies()).delete(PROJECT_COOKIE);
+  revalidatePath("/app", "layout");
+  redirect("/app");
 }

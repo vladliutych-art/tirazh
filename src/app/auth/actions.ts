@@ -5,6 +5,12 @@ import { createClient } from "@/lib/supabase/server";
 
 export type AuthState = { error?: string; message?: string } | undefined;
 
+// Куда вернуть после входа: только внутренние пути сайта.
+function nextPath(formData: FormData) {
+  const next = String(formData.get("next") ?? "");
+  return next.startsWith("/") && !next.startsWith("//") ? next : "/app";
+}
+
 function readCredentials(formData: FormData) {
   return {
     email: String(formData.get("email") ?? "").trim(),
@@ -20,7 +26,7 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
     if (error.code === "email_not_confirmed") return { error: "Подтвердите email: мы отправили письмо со ссылкой." };
     return { error: "Неверный email или пароль." };
   }
-  redirect("/app");
+  redirect(nextPath(formData));
 }
 
 export async function signup(_prev: AuthState, formData: FormData): Promise<AuthState> {
@@ -31,7 +37,7 @@ export async function signup(_prev: AuthState, formData: FormData): Promise<Auth
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/confirm` },
+    options: { emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/confirm?next=${encodeURIComponent(nextPath(formData))}` },
   });
   if (error) {
     if (error.code === "user_already_exists") return { error: "Этот email уже зарегистрирован. Войдите." };
@@ -39,7 +45,7 @@ export async function signup(_prev: AuthState, formData: FormData): Promise<Auth
     return { error: "Не удалось зарегистрироваться. Попробуйте ещё раз." };
   }
   // Если подтверждение email выключено, сессия создаётся сразу.
-  if (data.session) redirect("/app");
+  if (data.session) redirect(nextPath(formData));
   return { message: "Почти готово! Откройте письмо и перейдите по ссылке, чтобы подтвердить email." };
 }
 

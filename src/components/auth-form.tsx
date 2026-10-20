@@ -8,9 +8,10 @@ type Props = {
   mode: "login" | "signup";
   action: (prev: AuthState, formData: FormData) => Promise<AuthState>;
   initialError?: string;
+  next?: string;
 };
 
-export function AuthForm({ mode, action, initialError }: Props) {
+export function AuthForm({ mode, action, initialError, next }: Props) {
   const [state, formAction, pending] = useActionState(action, initialError ? { error: initialError } : undefined);
   const isLogin = mode === "login";
 
@@ -26,6 +27,7 @@ export function AuthForm({ mode, action, initialError }: Props) {
         <p className="mt-6 rounded-lg bg-accent-soft p-4 text-sm">{state.message}</p>
       ) : (
         <form action={formAction} className="mt-6 space-y-4">
+          {next && <input type="hidden" name="next" value={next} />}
           <label className="block">
             <span className="text-sm font-medium">Email</span>
             <input name="email" type="email" required autoComplete="email" className="input mt-1" />
@@ -50,9 +52,9 @@ export function AuthForm({ mode, action, initialError }: Props) {
 
       <p className="mt-6 text-sm text-muted">
         {isLogin ? (
-          <>Нет аккаунта? <Link href="/signup" className="link">Зарегистрируйтесь</Link></>
+          <>Нет аккаунта? <Link href={next ? `/signup?next=${encodeURIComponent(next)}` : "/signup"} className="link">Зарегистрируйтесь</Link></>
         ) : (
-          <>Уже есть аккаунт? <Link href="/login" className="link">Войдите</Link></>
+          <>Уже есть аккаунт? <Link href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"} className="link">Войдите</Link></>
         )}
       </p>
     </div>

@@ -7,5 +7,5 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Сессия нужна только кабинету и страницам входа. Вебхуки и статика — мимо.
-  matcher: ["/app/:path*", "/login", "/signup", "/auth/:path*"],
+  matcher: ["/app/:path*", "/login", "/signup", "/auth/:path*", "/invite/:path*"],
 };

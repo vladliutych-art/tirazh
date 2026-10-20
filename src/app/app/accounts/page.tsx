@@ -51,11 +51,11 @@ async function AccountsContent() {
                   {!a.is_active && <span className="text-danger"> · нет доступа, проверьте права бота</span>}
                 </p>
               </div>
-              {projects.length > 1 && <MoveAccount accountId={a.id} projects={projects} currentId={current.id} />}
-              <form action={removeAccount}>
+              {current.role === "owner" && projects.filter((x) => x.role === "owner").length > 1 && <MoveAccount accountId={a.id} projects={projects.filter((x) => x.role === "owner")} currentId={current.id} />}
+              {current.role === "owner" && <form action={removeAccount}>
                 <input type="hidden" name="id" value={a.id} />
                 <SubmitButton pendingText="Отключаем…" className="text-sm text-muted hover:text-danger disabled:opacity-60">Отключить</SubmitButton>
-              </form>
+              </form>}
             </div>
           ))
         ) : (
@@ -63,6 +63,9 @@ async function AccountsContent() {
         )}
       </section>
 
+      {current.role !== "owner" ? (
+        <p className="card p-4 text-sm text-muted">Подключать и отключать каналы может только владелец проекта.</p>
+      ) : (<>
       <section className="card p-6">
         <h2 className="font-semibold">Telegram</h2>
         {link ? (
@@ -93,6 +96,7 @@ async function AccountsContent() {
         </ol>
         <VkConnectForm />
       </section>
+      </>)}
     </div>
   );
 }

@@ -15,11 +15,12 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
 }
 
 async function LoginForm({ searchParams }: Pick<PageProps<"/login">, "searchParams">) {
-  const { error } = await searchParams;
+  const { error, next } = await searchParams;
   return (
     <AuthForm
       mode="login"
       action={login}
+      next={typeof next === "string" ? next : undefined}
       initialError={error === "confirm" ? "Ссылка подтверждения устарела. Войдите или зарегистрируйтесь снова." : undefined}
     />
   );

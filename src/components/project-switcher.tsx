@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { switchProject } from "@/app/app/projects/actions";
 
 // Выбор текущего проекта в шапке: своё меню в стиле сайта вместо системного <select>.
-export function ProjectSwitcher({ projects, currentId }: { projects: { id: string; name: string }[]; currentId: string }) {
+export function ProjectSwitcher({ projects, currentId }: { projects: { id: string; name: string; role: string }[]; currentId: string }) {
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -64,6 +64,9 @@ export function ProjectSwitcher({ projects, currentId }: { projects: { id: strin
             >
               <span className="w-4 shrink-0 text-accent">{p.id === currentId ? "✓" : ""}</span>
               <span className={`truncate ${p.id === currentId ? "font-semibold" : ""}`}>{p.name}</span>
+              {p.role !== "owner" && (
+                <span className="ml-auto shrink-0 text-xs text-muted">{p.role === "editor" ? "редактор" : "наблюдатель"}</span>
+              )}
             </button>
           ))}
           <div className="my-1 border-t border-border" />

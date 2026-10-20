@@ -138,7 +138,16 @@ async function findLinkedUser(tgUserId: number): Promise<string | null> {
 async function targetProject(userId: string): Promise<string | null> {
   const db = createAdminClient();
   const { data: link } = await db.from("telegram_links").select("project_id").eq("user_id", userId).maybeSingle();
-  if (link?.project_id) return link.project_id;
+  if (link?.project_id) {
+    const { data: own } = await db
+      .from("project_members")
+      .select("role")
+      .eq("project_id", link.project_id)
+      .eq("user_id", userId)
+      .eq("role", "owner")
+      .maybeSingle();
+    if (own) return link.project_id;
+  }
   const { data: first } = await db
     .from("projects")
     .select("id")

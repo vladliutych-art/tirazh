@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Composer, type EditablePost } from "@/components/composer";
 import { MEDIA_BUCKET, type MediaItem } from "@/lib/media";
+import { canEdit, getRole } from "@/lib/projects";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Редактирование — Тираж" };
@@ -32,12 +34,14 @@ async function EditPost({ params }: Pick<PageProps<"/app/posts/[id]">, "params">
     supabase.from("social_accounts").select("id, title, platform, project_id").eq("is_active", true).order("created_at"),
   ]);
   if (!post) notFound();
+  const role = await getRole(post.project_id);
+  if (!role || !canEdit(role)) notFound();
   const project = post.projects as unknown as { id: string; approval_required: boolean };
 
   // Хранилище закрытое: для превью выдаём временные ссылки на час.
   const media = (post.media ?? []) as MediaItem[];
   const { data: signed } = media.length
-    ? await supabase.storage.from(MEDIA_BUCKET).createSignedUrls(media.map((m) => m.path), 3600)
+    ? await createAdminClient().storage.from(MEDIA_BUCKET).createSignedUrls(media.map((m) => m.path), 3600)
     : { data: [] };
 
   const editable: EditablePost = {
