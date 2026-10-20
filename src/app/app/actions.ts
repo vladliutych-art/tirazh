@@ -1,12 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { parseMedia, TEXT_LIMIT } from "@/lib/media";
 import { publishPost } from "@/lib/publish";
 import { createClient, getUserId } from "@/lib/supabase/server";
 
 export type ComposeState = { error?: string; ok?: boolean } | undefined;
-
-const TELEGRAM_TEXT_LIMIT = 4096;
 
 export async function createAndPublish(_prev: ComposeState, formData: FormData): Promise<ComposeState> {
   const userId = await getUserId();
@@ -14,14 +13,16 @@ export async function createAndPublish(_prev: ComposeState, formData: FormData):
 
   const text = String(formData.get("text") ?? "").trim();
   const accountIds = formData.getAll("accounts").map(String);
-  if (!text) return { error: "Напишите текст поста." };
+  const media = parseMedia(formData.get("media"), userId);
+  if (typeof media === "string") return { error: media };
+  if (!text && !media.length) return { error: "Напишите текст или добавьте фото и видео." };
   if (!accountIds.length) return { error: "Выберите хотя бы один аккаунт." };
-  if (text.length > TELEGRAM_TEXT_LIMIT) return { error: `Текст длиннее ${TELEGRAM_TEXT_LIMIT} символов.` };
+  if (text.length > TEXT_LIMIT) return { error: `Текст длиннее ${TEXT_LIMIT} символов.` };
 
   const supabase = await createClient();
   const { data: post, error } = await supabase
     .from("posts")
-    .insert({ user_id: userId, text, status: "publishing" })
+    .insert({ user_id: userId, text, media, status: "publishing" })
     .select("id")
     .single();
   if (error || !post) return { error: "Не удалось сохранить пост." };

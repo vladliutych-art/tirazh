@@ -10,6 +10,7 @@ export const metadata = { title: "Публикации — Тираж" };
 type PostRow = {
   id: string;
   text: string;
+  media: { kind: string }[];
   status: string;
   created_at: string;
   post_targets: {
@@ -47,11 +48,13 @@ export default function PostsPage() {
 
 async function PostsContent() {
   const supabase = await createClient();
+  const { data: claims } = await supabase.auth.getClaims();
+  const userId = claims?.claims?.sub as string;
   const [{ data: accounts }, { data: posts }] = await Promise.all([
     supabase.from("social_accounts").select("id, title, platform").eq("is_active", true).order("created_at"),
     supabase
       .from("posts")
-      .select("id, text, status, created_at, post_targets(id, status, error, social_accounts(title))")
+      .select("id, text, media, status, created_at, post_targets(id, status, error, social_accounts(title))")
       .order("created_at", { ascending: false })
       .limit(30)
       .returns<PostRow[]>(),
@@ -60,7 +63,7 @@ async function PostsContent() {
   return (
     <div className="space-y-8">
       {accounts?.length ? (
-        <Composer accounts={accounts} />
+        <Composer accounts={accounts} userId={userId} />
       ) : (
         <div className="card p-6 text-sm">
           Сначала подключите хотя бы один канал. <Link href="/app/accounts" className="link">Перейти в «Аккаунты»</Link>
@@ -84,7 +87,8 @@ async function PostsContent() {
                     </form>
                   )}
                 </div>
-                <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm">{post.text}</p>
+                {post.media?.length > 0 && <p className="mt-2 text-xs text-muted">{mediaSummary(post.media)}</p>}
+                {post.text && <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm">{post.text}</p>}
                 <ul className="mt-3 space-y-1 text-xs">
                   {post.post_targets.map((t) => (
                     <li key={t.id} className="flex gap-2">
@@ -105,4 +109,10 @@ async function PostsContent() {
       </section>
     </div>
   );
+}
+
+function mediaSummary(media: { kind: string }[]) {
+  const photos = media.filter((m) => m.kind === "photo").length;
+  const videos = media.length - photos;
+  return [photos && `📷 ${photos}`, videos && `🎬 ${videos}`].filter(Boolean).join("  ");
 }
