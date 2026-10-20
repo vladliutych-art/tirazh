@@ -5,7 +5,7 @@ import { LocalTime } from "@/components/local-time";
 import { ScheduledList } from "@/components/scheduled-list";
 import { SubmitButton } from "@/components/submit-button";
 import { createClient } from "@/lib/supabase/server";
-import { retryPost } from "./actions";
+import { deleteUnpublished, retryPost } from "./actions";
 
 export const metadata = { title: "Публикации — Тираж" };
 
@@ -52,8 +52,14 @@ async function PostsContent() {
   const { data: claims } = await supabase.auth.getClaims();
   const userId = claims?.claims?.sub as string;
   const columns = "id, text, media, status, created_at, scheduled_at, post_targets(id, status, error, social_accounts(title))";
-  const [{ data: accounts }, { data: scheduled }, { data: posts }] = await Promise.all([
+  const [{ data: accounts }, { data: drafts }, { data: scheduled }, { data: posts }] = await Promise.all([
     supabase.from("social_accounts").select("id, title, platform").eq("is_active", true).order("created_at"),
+    supabase
+      .from("posts")
+      .select(columns)
+      .eq("status", "draft")
+      .order("updated_at", { ascending: false })
+      .returns<PostRow[]>(),
     supabase
       .from("posts")
       .select(columns)
@@ -63,7 +69,7 @@ async function PostsContent() {
     supabase
       .from("posts")
       .select(columns)
-      .neq("status", "scheduled")
+      .not("status", "in", "(scheduled,draft)")
       .order("created_at", { ascending: false })
       .limit(30)
       .returns<PostRow[]>(),
@@ -78,6 +84,33 @@ async function PostsContent() {
           Сначала подключите хотя бы один канал. <Link href="/app/accounts" className="link">Перейти в «Аккаунты»</Link>
         </div>
       )}
+
+      {drafts?.length ? (
+        <section className="space-y-3">
+          <h2 className="font-semibold">Черновики</h2>
+          <ul className="card divide-y divide-border">
+            {drafts.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 p-4">
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 whitespace-pre-line text-sm">{d.text || <span className="text-muted">Без текста</span>}</p>
+                  <p className="mt-1 text-xs text-muted">
+                    {[mediaSummary(d.media ?? []), d.post_targets.map((t) => t.social_accounts?.title).filter(Boolean).join(", ")]
+                      .filter(Boolean)
+                      .join(" · ") || "Аккаунты не выбраны"}
+                  </p>
+                </div>
+                <div className="flex gap-3 text-sm">
+                  <Link href={`/app/posts/${d.id}`} className="font-medium text-accent hover:underline">Открыть</Link>
+                  <form action={deleteUnpublished}>
+                    <input type="hidden" name="id" value={d.id} />
+                    <SubmitButton pendingText="Удаляем…" className="text-muted hover:text-danger disabled:opacity-60">Удалить</SubmitButton>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {scheduled?.length ? (
         <section className="space-y-3">

@@ -1,6 +1,7 @@
 "use client";
 
-import { cancelScheduled, publishScheduledNow } from "@/app/app/actions";
+import Link from "next/link";
+import { deleteUnpublished, publishScheduledNow } from "@/app/app/actions";
 import { SubmitButton } from "@/components/submit-button";
 
 export type ScheduledPost = {
@@ -40,13 +41,14 @@ export function ScheduledList({ posts }: { posts: ScheduledPost[] }) {
                   </p>
                 </div>
                 <div className="flex gap-3 text-sm">
+                  <Link href={`/app/posts/${post.id}`} className="font-medium hover:text-accent">Изменить</Link>
                   <form action={publishScheduledNow}>
                     <input type="hidden" name="id" value={post.id} />
                     <SubmitButton pendingText="Публикуем…" className="font-medium text-accent hover:underline disabled:opacity-60">
                       Опубликовать сейчас
                     </SubmitButton>
                   </form>
-                  <form action={cancelScheduled}>
+                  <form action={deleteUnpublished}>
                     <input type="hidden" name="id" value={post.id} />
                     <SubmitButton pendingText="Отменяем…" className="text-muted hover:text-danger disabled:opacity-60">
                       Отменить

@@ -2,33 +2,42 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
-import { createAndPublish, type ComposeState } from "@/app/app/actions";
+import { deleteUnpublished, savePost, type ComposeState } from "@/app/app/actions";
 import { MediaPicker, type PickedMedia } from "@/components/media-picker";
 import { CAPTION_LIMIT, TEXT_LIMIT } from "@/lib/media";
 
 type Account = { id: string; title: string; platform: string };
 
+// Существующий черновик или запланированный пост, открытый на редактирование.
+export type EditablePost = {
+  id: string;
+  text: string;
+  media: PickedMedia[];
+  accountIds: string[];
+  scheduledAt: string | null;
+};
+
 export function Composer({
   accounts,
   userId,
+  post,
   initialMedia = [],
-  initialText = "",
   historyOnPage = true,
 }: {
   accounts: Account[];
   userId: string;
+  post?: EditablePost;
   initialMedia?: PickedMedia[];
-  initialText?: string;
   /** false — на странице нет истории, показываем ссылку на «Публикации». */
   historyOnPage?: boolean;
 }) {
-  const [text, setText] = useState(initialText);
-  const [media, setMedia] = useState<PickedMedia[]>(initialMedia);
-  const [scheduled, setScheduled] = useState(false);
-  const [when, setWhen] = useState("");
+  const [text, setText] = useState(post?.text ?? "");
+  const [media, setMedia] = useState<PickedMedia[]>(post?.media ?? initialMedia);
+  const [scheduled, setScheduled] = useState(!!post?.scheduledAt);
+  const [when, setWhen] = useState(post?.scheduledAt ? toLocalInput(new Date(post.scheduledAt)) : "");
   const [state, action, pending] = useActionState<ComposeState, FormData>(async (prev, formData) => {
-    const result = await createAndPublish(prev, formData);
-    if (result?.ok) {
+    const result = await savePost(prev, formData);
+    if (result?.ok && !post) {
       setText("");
       setScheduled(false);
       setMedia((old) => {
@@ -45,6 +54,8 @@ export function Composer({
   const limit = media.length ? CAPTION_LIMIT : TEXT_LIMIT;
   // datetime-local даёт местное время без пояса — переводим в UTC здесь, в браузере.
   const scheduledIso = scheduled && when ? new Date(when).toISOString() : "";
+  const selected = new Set(post ? post.accountIds : accounts.map((a) => a.id));
+  const blocked = pending || uploading || hasErrors;
 
   function toggleSchedule(on: boolean) {
     setScheduled(on);
@@ -53,6 +64,8 @@ export function Composer({
 
   return (
     <form action={action} className="card space-y-4 p-5">
+      {post && <input type="hidden" name="post_id" value={post.id} />}
+      {post && <input type="hidden" name="id" value={post.id} />}
       <textarea
         name="text"
         value={text}
@@ -68,8 +81,9 @@ export function Composer({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {accounts.map((a) => (
           <label key={a.id} className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="accounts" value={a.id} defaultChecked className="accent-[var(--accent)]" />
+            <input type="checkbox" name="accounts" value={a.id} defaultChecked={selected.has(a.id)} className="accent-[var(--accent)]" />
             {a.title}
+            <span className="text-xs text-muted">{a.platform === "vk" ? "VK" : "Telegram"}</span>
           </label>
         ))}
         <span className={`ml-auto text-xs ${text.length > TEXT_LIMIT ? "text-danger" : "text-muted"}`}>
@@ -81,6 +95,7 @@ export function Composer({
           Подпись к медиа в Telegram — до {CAPTION_LIMIT} символов, поэтому текст уйдёт отдельным сообщением сразу после фото.
         </p>
       )}
+
       <div className="flex flex-wrap items-center gap-3">
         <div className="inline-flex rounded-lg border border-border p-0.5 text-sm" role="radiogroup" aria-label="Когда публиковать">
           {[
@@ -103,37 +118,58 @@ export function Composer({
           <input
             type="datetime-local"
             value={when}
-            min={toLocalInput(new Date())}
             onChange={(e) => setWhen(e.target.value)}
-            required
             aria-label="Дата и время публикации"
             className="input w-auto"
           />
         )}
       </div>
-      {hasErrors && <p className="text-sm text-danger">Уберите файлы с ошибкой, чтобы опубликовать.</p>}
+
+      {hasErrors && <p className="text-sm text-danger">Уберите файлы с ошибкой, чтобы продолжить.</p>}
       {state?.error && <p className="text-sm text-danger">{state.error}</p>}
-      {state?.ok === "published" && (
-        <p className="text-sm text-success">
-          {historyOnPage ? (
-            "Готово! Результат по каждой соцсети — ниже."
-          ) : (
-            <>Готово! Результат по каждой соцсети — в <Link href="/app" className="link">«Публикациях»</Link>.</>
-          )}
-        </p>
-      )}
-      {state?.ok === "scheduled" && (
-        <p className="text-sm text-success">
-          Запланировано. Пост выйдет сам в указанное время
-          {!historyOnPage && <> — его видно в <Link href="/app" className="link">«Публикациях»</Link></>}.
-        </p>
-      )}
-      <button type="submit" disabled={pending || uploading || hasErrors} className="btn-primary">
-        {pending
-          ? scheduled ? "Сохраняем…" : "Публикуем…"
-          : uploading ? "Ждём загрузку файлов…" : scheduled ? "Запланировать" : "Опубликовать сейчас"}
-      </button>
+      {state?.ok && <SuccessNote kind={state.ok} historyOnPage={historyOnPage} />}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="submit" name="intent" value={scheduled ? "schedule" : "publish"} disabled={blocked} className="btn-primary">
+          {pending
+            ? "Сохраняем…"
+            : uploading
+              ? "Ждём загрузку файлов…"
+              : scheduled
+                ? post?.scheduledAt ? "Сохранить расписание" : "Запланировать"
+                : "Опубликовать сейчас"}
+        </button>
+        <button type="submit" name="intent" value="draft" disabled={blocked} className="btn-secondary">
+          {post && !post.scheduledAt ? "Сохранить черновик" : "В черновики"}
+        </button>
+        {post && <Link href="/app" className="text-sm text-muted hover:text-foreground">Отмена</Link>}
+        {post && (
+          <button
+            type="submit"
+            formAction={deleteUnpublished}
+            name="from"
+            value="editor"
+            className="ml-auto text-sm text-muted hover:text-danger"
+            onClick={(e) => {
+              if (!confirm("Удалить этот пост? Файлы тоже удалятся.")) e.preventDefault();
+            }}
+          >
+            Удалить
+          </button>
+        )}
+      </div>
     </form>
+  );
+}
+
+function SuccessNote({ kind, historyOnPage }: { kind: "published" | "scheduled" | "draft"; historyOnPage: boolean }) {
+  const where = historyOnPage ? null : <> — в <Link href="/app" className="link">«Публикациях»</Link></>;
+  return (
+    <p className="text-sm text-success">
+      {kind === "published" && (historyOnPage ? "Готово! Результат по каждой соцсети — ниже." : <>Готово! Результат по каждой соцсети{where}.</>)}
+      {kind === "scheduled" && <>Запланировано. Пост выйдет сам в указанное время{where}.</>}
+      {kind === "draft" && <>Черновик сохранён{where ?? " — он в списке ниже"}.</>}
+    </p>
   );
 }
 

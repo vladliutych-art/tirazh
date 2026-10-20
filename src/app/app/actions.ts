@@ -1,32 +1,42 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { parseMedia, TEXT_LIMIT } from "@/lib/media";
+import { redirect } from "next/navigation";
+import { MEDIA_BUCKET, parseMedia, TEXT_LIMIT } from "@/lib/media";
 import { publishPost } from "@/lib/publish";
 import { createClient, getUserId } from "@/lib/supabase/server";
 
-export type ComposeState = { error?: string; ok?: "published" | "scheduled" } | undefined;
+export type ComposeState = { error?: string; ok?: "published" | "scheduled" | "draft" } | undefined;
+
+type Intent = "publish" | "schedule" | "draft";
 
 const MAX_SCHEDULE_DAYS = 365;
 
-export async function createAndPublish(_prev: ComposeState, formData: FormData): Promise<ComposeState> {
+// Создаёт новый пост или сохраняет изменения черновика/запланированного.
+// intent: publish — сразу, schedule — по времени, draft — просто сохранить.
+export async function savePost(_prev: ComposeState, formData: FormData): Promise<ComposeState> {
   const userId = await getUserId();
   if (!userId) return { error: "Сессия истекла, войдите снова." };
 
+  const postId = String(formData.get("post_id") ?? "") || null;
+  const intent = (String(formData.get("intent") ?? "publish") as Intent);
   const text = String(formData.get("text") ?? "").trim();
   const accountIds = formData.getAll("accounts").map(String);
   const media = parseMedia(formData.get("media"), userId);
   if (typeof media === "string") return { error: media };
-  if (!text && !media.length) return { error: "Напишите текст или добавьте фото и видео." };
-  if (!accountIds.length) return { error: "Выберите хотя бы один аккаунт." };
   if (text.length > TEXT_LIMIT) return { error: `Текст длиннее ${TEXT_LIMIT} символов.` };
 
-  // Время приходит из браузера уже в UTC (ISO), с учётом часового пояса пользователя.
-  const rawSchedule = String(formData.get("scheduled_at") ?? "");
+  if (intent === "draft") {
+    if (!text && !media.length) return { error: "Пустой черновик сохранять незачем — напишите хоть пару слов." };
+  } else {
+    if (!text && !media.length) return { error: "Напишите текст или добавьте фото и видео." };
+    if (!accountIds.length) return { error: "Выберите хотя бы один аккаунт." };
+  }
+
   let scheduledAt: Date | null = null;
-  if (rawSchedule) {
-    scheduledAt = new Date(rawSchedule);
-    if (Number.isNaN(scheduledAt.getTime())) return { error: "Не удалось прочитать дату публикации." };
+  if (intent === "schedule") {
+    scheduledAt = new Date(String(formData.get("scheduled_at") ?? ""));
+    if (Number.isNaN(scheduledAt.getTime())) return { error: "Выберите дату и время публикации." };
     if (scheduledAt.getTime() < Date.now() + 60_000) return { error: "Выберите время хотя бы на минуту позже текущего." };
     if (scheduledAt.getTime() > Date.now() + MAX_SCHEDULE_DAYS * 86_400_000) {
       return { error: "Планировать можно не дальше чем на год вперёд." };
@@ -34,31 +44,57 @@ export async function createAndPublish(_prev: ComposeState, formData: FormData):
   }
 
   const supabase = await createClient();
-  const { data: post, error } = await supabase
-    .from("posts")
-    .insert({
-      user_id: userId,
-      text,
-      media,
-      status: scheduledAt ? "scheduled" : "publishing",
-      scheduled_at: scheduledAt?.toISOString() ?? null,
-    })
-    .select("id")
-    .single();
-  if (error || !post) return { error: "Не удалось сохранить пост." };
+  const fields = {
+    text,
+    media,
+    status: intent === "publish" ? "publishing" : intent === "schedule" ? "scheduled" : "draft",
+    scheduled_at: scheduledAt?.toISOString() ?? null,
+    updated_at: new Date().toISOString(),
+  };
 
-  // RLS проверит, что аккаунты принадлежат пользователю.
-  const { error: targetsError } = await supabase
-    .from("post_targets")
-    .insert(accountIds.map((account_id) => ({ post_id: post.id, account_id, user_id: userId })));
-  if (targetsError) {
-    await supabase.from("posts").delete().eq("id", post.id);
-    return { error: "Не удалось выбрать аккаунты. Обновите страницу." };
+  let id: string;
+  if (postId) {
+    // Менять можно только свой черновик или запланированный пост (RLS + фильтр по статусу).
+    const { data: old } = await supabase
+      .from("posts")
+      .select("media")
+      .eq("id", postId)
+      .in("status", ["draft", "scheduled"])
+      .maybeSingle();
+    if (!old) return { error: "Пост уже опубликован или удалён. Обновите страницу." };
+
+    // Старые цели удаляем до смены статуса: политика разрешает это только для неопубликованных.
+    await supabase.from("post_targets").delete().eq("post_id", postId);
+    const { error } = await supabase.from("posts").update(fields).eq("id", postId).in("status", ["draft", "scheduled"]);
+    if (error) return { error: "Не удалось сохранить пост." };
+    await removeUnusedFiles(old.media as { path: string }[], media);
+    id = postId;
+  } else {
+    const { data: post, error } = await supabase
+      .from("posts")
+      .insert({ user_id: userId, ...fields })
+      .select("id")
+      .single();
+    if (error || !post) return { error: "Не удалось сохранить пост." };
+    id = post.id;
   }
 
-  if (!scheduledAt) await publishPost(post.id);
+  if (accountIds.length) {
+    // RLS проверит, что аккаунты принадлежат пользователю.
+    const { error: targetsError } = await supabase
+      .from("post_targets")
+      .insert(accountIds.map((account_id) => ({ post_id: id, account_id, user_id: userId })));
+    if (targetsError) {
+      if (!postId) await supabase.from("posts").delete().eq("id", id);
+      return { error: "Не удалось выбрать аккаунты. Обновите страницу." };
+    }
+  }
+
+  if (intent === "publish") await publishPost(id);
   revalidatePath("/app");
-  return { ok: scheduledAt ? "scheduled" : "published" };
+  // Из редактора возвращаемся к списку публикаций.
+  if (postId) redirect("/app");
+  return { ok: intent === "publish" ? "published" : intent === "schedule" ? "scheduled" : "draft" };
 }
 
 export async function retryPost(formData: FormData) {
@@ -87,18 +123,26 @@ export async function publishScheduledNow(formData: FormData) {
   revalidatePath("/app");
 }
 
-export async function cancelScheduled(formData: FormData) {
+// Удаляет черновик или отменяет запланированный пост вместе с его файлами.
+export async function deleteUnpublished(formData: FormData) {
   const postId = String(formData.get("id") ?? "");
   const supabase = await createClient();
   const { data: post } = await supabase
     .from("posts")
     .delete()
     .eq("id", postId)
-    .eq("status", "scheduled")
+    .in("status", ["draft", "scheduled"])
     .select("media")
     .maybeSingle();
-  // Файлы отменённого поста больше не нужны.
-  const paths = ((post?.media ?? []) as { path: string }[]).map((m) => m.path);
-  if (paths.length) await supabase.storage.from("media").remove(paths);
+  if (post) await removeUnusedFiles(post.media as { path: string }[], []);
   revalidatePath("/app");
+  if (formData.get("from") === "editor") redirect("/app");
+}
+
+async function removeUnusedFiles(before: { path: string }[] | null, after: { path: string }[]) {
+  const keep = new Set(after.map((m) => m.path));
+  const paths = (before ?? []).map((m) => m.path).filter((p) => !keep.has(p));
+  if (!paths.length) return;
+  const supabase = await createClient();
+  await supabase.storage.from(MEDIA_BUCKET).remove(paths);
 }
