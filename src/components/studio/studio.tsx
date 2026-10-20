@@ -23,7 +23,17 @@ type RenderState =
   | { phase: "uploading" }
   | { phase: "done"; url: string; media: PickedMedia | null; error?: string };
 
-export function Studio({ accounts, userId, fontFamily }: { accounts: Account[]; userId: string; fontFamily: string }) {
+export function Studio({
+  accounts,
+  userId,
+  project,
+  fontFamily,
+}: {
+  accounts: Account[];
+  userId: string;
+  project: { id: string; approval_required: boolean };
+  fontFamily: string;
+}) {
   const [file, setFile] = useState<File | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [duration, setDuration] = useState(0);
@@ -345,7 +355,7 @@ export function Studio({ accounts, userId, fontFamily }: { accounts: Account[]; 
             <div>
               {render.error && <p className="mb-3 text-sm text-danger">{render.error}</p>}
               {render.media && accounts.length > 0 && (
-                <Composer key={render.media.id} accounts={accounts} userId={userId} initialMedia={[render.media]} historyOnPage={false} />
+                <Composer key={render.media.id} accounts={accounts} userId={userId} project={project} initialMedia={[render.media]} historyOnPage={false} />
               )}
               {render.media && accounts.length === 0 && (
                 <p className="text-sm text-muted">Клип сохранён. Подключите канал в «Аккаунтах», чтобы опубликовать его.</p>

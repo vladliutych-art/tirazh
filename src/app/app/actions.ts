@@ -7,7 +7,7 @@ import { MEDIA_BUCKET, parseMedia, TEXT_LIMIT } from "@/lib/media";
 import { publishPost } from "@/lib/publish";
 import { createClient, getUserId } from "@/lib/supabase/server";
 
-export type ComposeState = { error?: string; ok?: "published" | "scheduled" | "draft" } | undefined;
+export type ComposeState = { error?: string; ok?: "published" | "scheduled" | "draft" | "approval" } | undefined;
 
 type Intent = "publish" | "schedule" | "draft";
 
@@ -20,6 +20,7 @@ export async function savePost(_prev: ComposeState, formData: FormData): Promise
   if (!userId) return { error: "Сессия истекла, войдите снова." };
 
   const postId = String(formData.get("post_id") ?? "") || null;
+  const projectId = String(formData.get("project_id") ?? "");
   const intent = (String(formData.get("intent") ?? "publish") as Intent);
   const text = String(formData.get("text") ?? "").trim();
   const accountIds = formData.getAll("accounts").map(String);
@@ -48,26 +49,52 @@ export async function savePost(_prev: ComposeState, formData: FormData): Promise
   }
 
   const supabase = await createClient();
+  // RLS: проект должен быть своим.
+  const { data: project } = await supabase.from("projects").select("id, approval_required").eq("id", projectId).maybeSingle();
+  if (!project) return { error: "Проект не найден. Обновите страницу." };
+
+  // Аккаунты — только из этого проекта.
+  if (accountIds.length) {
+    const { data: own } = await supabase.from("social_accounts").select("id").eq("project_id", project.id).in("id", accountIds);
+    if ((own ?? []).length !== accountIds.length) return { error: "Часть аккаунтов из другого проекта. Обновите страницу." };
+  }
+
+  // Пост для существующего: только свой черновик или запланированный (RLS + фильтр по статусу).
+  const { data: old } = postId
+    ? await supabase
+        .from("posts")
+        .select("text, texts, media, approval_status")
+        .eq("id", postId)
+        .in("status", ["draft", "scheduled"])
+        .maybeSingle()
+    : { data: null };
+  if (postId && !old) return { error: "Пост уже опубликован или удалён. Обновите страницу." };
+
+  // Согласование: одобрение сохраняется, только если содержимое не менялось.
+  const contentSame =
+    !!old && old.text === text && JSON.stringify(old.texts ?? {}) === JSON.stringify(texts) && JSON.stringify(old.media) === JSON.stringify(media);
+  const stillApproved = project.approval_required && old?.approval_status === "approved" && contentSame;
+  if (intent === "publish" && project.approval_required && !stillApproved) {
+    return { error: "В этом проекте пост сначала согласуется с клиентом. Выберите время и отправьте на согласование." };
+  }
+  const approval_status =
+    intent === "draft" || !project.approval_required ? null : stillApproved ? "approved" : "pending";
+
   const fields = {
+    project_id: project.id,
     text,
     texts,
     media,
     status: intent === "publish" ? "publishing" : intent === "schedule" ? "scheduled" : "draft",
     scheduled_at: scheduledAt?.toISOString() ?? null,
+    approval_status,
+    // Комментарий клиента обнуляем, когда пост уходит на новый круг согласования.
+    ...(approval_status === "pending" ? { approval_comment: null, approval_at: null } : {}),
     updated_at: new Date().toISOString(),
   };
 
   let id: string;
-  if (postId) {
-    // Менять можно только свой черновик или запланированный пост (RLS + фильтр по статусу).
-    const { data: old } = await supabase
-      .from("posts")
-      .select("media")
-      .eq("id", postId)
-      .in("status", ["draft", "scheduled"])
-      .maybeSingle();
-    if (!old) return { error: "Пост уже опубликован или удалён. Обновите страницу." };
-
+  if (postId && old) {
     // Старые цели удаляем до смены статуса: политика разрешает это только для неопубликованных.
     await supabase.from("post_targets").delete().eq("post_id", postId);
     const { error } = await supabase.from("posts").update(fields).eq("id", postId).in("status", ["draft", "scheduled"]);
@@ -99,7 +126,9 @@ export async function savePost(_prev: ComposeState, formData: FormData): Promise
   revalidatePath("/app");
   // Из редактора возвращаемся к списку публикаций.
   if (postId) redirect("/app");
-  return { ok: intent === "publish" ? "published" : intent === "schedule" ? "scheduled" : "draft" };
+  return {
+    ok: intent === "publish" ? "published" : intent === "draft" ? "draft" : approval_status === "pending" ? "approval" : "scheduled",
+  };
 }
 
 export async function retryPost(formData: FormData) {
@@ -122,6 +151,7 @@ export async function publishScheduledNow(formData: FormData) {
     .update({ status: "publishing" })
     .eq("id", postId)
     .eq("status", "scheduled")
+    .or("approval_status.is.null,approval_status.eq.approved")
     .select("id");
   if (!claimed?.length) return;
   await publishPost(postId);

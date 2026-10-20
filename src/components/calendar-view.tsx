@@ -24,6 +24,8 @@ const statusStyle: Record<string, string> = {
   partial: "border-accent/60 bg-accent-soft",
   failed: "border-danger/40 bg-danger/10",
   publishing: "border-border bg-background",
+  approval_pending: "border-dashed border-accent/60 bg-surface",
+  approval_changes: "border-dashed border-danger/60 bg-danger/5",
 };
 
 // Календарь в часовом поясе пользователя: группировка по местным дням идёт в браузере.
@@ -57,7 +59,7 @@ export function CalendarView({ posts, view, anchor }: { posts: CalendarPost[]; v
   function drop(day: Date) {
     const post = posts.find((p) => p.id === dragId);
     setDragId(null);
-    if (!post || post.status !== "scheduled") return;
+    if (!post || !(post.status === "scheduled" || post.status.startsWith("approval_"))) return;
     // Переносим на другой день, сохраняя время суток.
     const old = new Date(post.at);
     const target = new Date(day);
@@ -145,7 +147,7 @@ export function CalendarView({ posts, view, anchor }: { posts: CalendarPost[]; v
 
 function PostChip({ post, expanded, onDragStart, onDragEnd }: { post: CalendarPost; expanded: boolean; onDragStart: () => void; onDragEnd: () => void }) {
   const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" }).format(new Date(post.at));
-  const editable = post.status === "scheduled";
+  const editable = post.status === "scheduled" || post.status.startsWith("approval_");
   const body = (
     <>
       <span className="font-semibold tabular-nums" suppressHydrationWarning>{time}</span>{" "}
@@ -155,6 +157,8 @@ function PostChip({ post, expanded, onDragStart, onDragEnd }: { post: CalendarPo
         {post.platforms.map((p) => (p === "vk" ? "VK" : "TG")).join(" · ")}
         {post.status === "failed" && " · ошибка"}
         {post.status === "partial" && " · частично"}
+        {post.status === "approval_pending" && " · на согласовании"}
+        {post.status === "approval_changes" && " · нужны правки"}
       </span>
     </>
   );

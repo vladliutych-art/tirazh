@@ -10,6 +10,8 @@ export type ScheduledPost = {
   scheduled_at: string;
   mediaSummary: string;
   accounts: string[];
+  approval: "pending" | "approved" | "changes" | null;
+  approvalComment: string | null;
 };
 
 // Запланированные посты, сгруппированные по дням в часовом поясе пользователя.
@@ -39,15 +41,18 @@ export function ScheduledList({ posts }: { posts: ScheduledPost[] }) {
                   <p className="mt-1 text-xs text-muted">
                     {[post.mediaSummary, post.accounts.join(", ")].filter(Boolean).join(" · ")}
                   </p>
+                  <ApprovalBadge post={post} />
                 </div>
                 <div className="flex gap-3 text-sm">
                   <Link href={`/app/posts/${post.id}`} className="font-medium hover:text-accent">Изменить</Link>
-                  <form action={publishScheduledNow}>
-                    <input type="hidden" name="id" value={post.id} />
-                    <SubmitButton pendingText="Публикуем…" className="font-medium text-accent hover:underline disabled:opacity-60">
-                      Опубликовать сейчас
-                    </SubmitButton>
-                  </form>
+                  {(post.approval === null || post.approval === "approved") && (
+                    <form action={publishScheduledNow}>
+                      <input type="hidden" name="id" value={post.id} />
+                      <SubmitButton pendingText="Публикуем…" className="font-medium text-accent hover:underline disabled:opacity-60">
+                        Опубликовать сейчас
+                      </SubmitButton>
+                    </form>
+                  )}
                   <form action={deleteUnpublished}>
                     <input type="hidden" name="id" value={post.id} />
                     <SubmitButton pendingText="Отменяем…" className="text-muted hover:text-danger disabled:opacity-60">
@@ -61,5 +66,23 @@ export function ScheduledList({ posts }: { posts: ScheduledPost[] }) {
         </div>
       ))}
     </div>
+  );
+}
+
+function ApprovalBadge({ post }: { post: ScheduledPost }) {
+  if (!post.approval) return null;
+  if (post.approval === "approved") return <p className="mt-1 text-xs font-medium text-success">✓ Одобрено клиентом</p>;
+  if (post.approval === "changes") {
+    return (
+      <p className="mt-1 text-xs font-medium text-danger">
+        Клиент просит правки{post.approvalComment ? `: «${post.approvalComment}»` : ""}
+      </p>
+    );
+  }
+  const overdue = new Date(post.scheduled_at) < new Date();
+  return (
+    <p className={`mt-1 text-xs font-medium ${overdue ? "text-danger" : "text-accent"}`} suppressHydrationWarning>
+      {overdue ? "Просрочено — клиент не согласовал, пост не вышел" : "⏳ На согласовании у клиента"}
+    </p>
   );
 }

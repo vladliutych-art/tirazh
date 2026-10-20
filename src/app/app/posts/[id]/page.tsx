@@ -25,13 +25,14 @@ async function EditPost({ params }: Pick<PageProps<"/app/posts/[id]">, "params">
     supabase.auth.getClaims(),
     supabase
       .from("posts")
-      .select("id, text, texts, media, status, scheduled_at, post_targets(account_id)")
+      .select("id, project_id, text, texts, media, status, scheduled_at, approval_status, post_targets(account_id), projects(id, approval_required)")
       .eq("id", id)
       .in("status", ["draft", "scheduled"])
       .maybeSingle(),
-    supabase.from("social_accounts").select("id, title, platform").eq("is_active", true).order("created_at"),
+    supabase.from("social_accounts").select("id, title, platform, project_id").eq("is_active", true).order("created_at"),
   ]);
   if (!post) notFound();
+  const project = post.projects as unknown as { id: string; approval_required: boolean };
 
   // Хранилище закрытое: для превью выдаём временные ссылки на час.
   const media = (post.media ?? []) as MediaItem[];
@@ -44,6 +45,7 @@ async function EditPost({ params }: Pick<PageProps<"/app/posts/[id]">, "params">
     text: post.text,
     texts: (post.texts ?? {}) as EditablePost["texts"],
     scheduledAt: post.scheduled_at,
+    approval: post.approval_status,
     accountIds: post.post_targets.map((t) => t.account_id),
     media: media.map((item, i) => ({
       id: item.path,
@@ -57,7 +59,12 @@ async function EditPost({ params }: Pick<PageProps<"/app/posts/[id]">, "params">
   return (
     <>
       <h1 className="text-2xl font-bold">{post.status === "draft" ? "Черновик" : "Запланированный пост"}</h1>
-      <Composer accounts={accounts ?? []} userId={claims?.claims?.sub as string} post={editable} />
+      <Composer
+        accounts={(accounts ?? []).filter((a) => a.project_id === post.project_id)}
+        userId={claims?.claims?.sub as string}
+        project={project}
+        post={editable}
+      />
     </>
   );
 }

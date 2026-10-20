@@ -57,7 +57,7 @@ async function linkAccount(from: TgUser, code: string) {
   const db = createAdminClient();
   const { data: row } = await db
     .from("telegram_link_codes")
-    .select("user_id, expires_at")
+    .select("user_id, project_id, expires_at")
     .eq("code", code)
     .maybeSingle();
 
@@ -71,6 +71,7 @@ async function linkAccount(from: TgUser, code: string) {
     user_id: row.user_id,
     tg_user_id: from.id,
     tg_username: from.username ?? null,
+    project_id: row.project_id ?? null,
     linked_at: new Date().toISOString(),
   });
   await db.from("telegram_link_codes").delete().eq("code", code);
@@ -133,11 +134,37 @@ async function findLinkedUser(tgUserId: number): Promise<string | null> {
   return data?.user_id ?? null;
 }
 
+// Канал попадает в проект, выбранный при привязке Telegram (или в первый проект).
+async function targetProject(userId: string): Promise<string | null> {
+  const db = createAdminClient();
+  const { data: link } = await db.from("telegram_links").select("project_id").eq("user_id", userId).maybeSingle();
+  if (link?.project_id) return link.project_id;
+  const { data: first } = await db
+    .from("projects")
+    .select("id")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  return first?.id ?? null;
+}
+
 async function saveChannel(userId: string, chat: TgChat) {
   const db = createAdminClient();
+  // Уже подключённый канал остаётся в своём проекте.
+  const { data: existing } = await db
+    .from("social_accounts")
+    .select("project_id")
+    .eq("user_id", userId)
+    .eq("platform", "telegram")
+    .eq("external_id", String(chat.id))
+    .maybeSingle();
+  const projectId = existing?.project_id ?? (await targetProject(userId));
+  if (!projectId) throw new Error("У пользователя нет проектов");
   const { error } = await db.from("social_accounts").upsert(
     {
       user_id: userId,
+      project_id: projectId,
       platform: "telegram",
       external_id: String(chat.id),
       title: chat.title ?? String(chat.id),

@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, getUserId } from "@/lib/supabase/server";
+import { getCurrentProject } from "@/lib/projects";
 import { saveAccountToken } from "@/lib/secrets";
 import { botUsername } from "@/lib/telegram";
 import { explainVkError, groupForToken } from "@/lib/vk";
@@ -17,7 +18,9 @@ export async function connectTelegram() {
   const code = randomBytes(16).toString("hex");
   // Старые коды не удаляем отдельным запросом: они истекают сами.
   const db = createAdminClient();
-  const { error } = await db.from("telegram_link_codes").insert({ code, user_id: userId });
+  // Каналы, добавленные после этой привязки, попадут в текущий проект.
+  const project = await getCurrentProject();
+  const { error } = await db.from("telegram_link_codes").insert({ code, user_id: userId, project_id: project.id });
   if (error) throw new Error("Не удалось создать ссылку привязки");
 
   redirect(`https://t.me/${botUsername()}?start=${code}`);
@@ -50,12 +53,14 @@ export async function connectVk(_prev: VkConnectState, formData: FormData): Prom
     return { error: explainVkError(err) };
   }
 
+  const project = await getCurrentProject();
   const db = createAdminClient();
   const { data: account, error } = await db
     .from("social_accounts")
     .upsert(
       {
         user_id: userId,
+        project_id: project.id,
         platform: "vk",
         external_id: String(group.id),
         title: group.name,
@@ -71,4 +76,14 @@ export async function connectVk(_prev: VkConnectState, formData: FormData): Prom
   await saveAccountToken(account.id, token);
   revalidatePath("/app/accounts");
   return { ok: `Группа «${group.name}» подключена.` };
+}
+
+// Перенос канала в другой проект.
+export async function moveAccount(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  const projectId = String(formData.get("project_id") ?? "");
+  const supabase = await createClient();
+  // RLS проверит, что и канал, и проект — свои.
+  await supabase.from("social_accounts").update({ project_id: projectId }).eq("id", id);
+  revalidatePath("/app", "layout");
 }

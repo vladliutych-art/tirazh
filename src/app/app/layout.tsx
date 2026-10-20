@@ -2,7 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { logout } from "@/app/auth/actions";
+import { ProjectSwitcher } from "@/components/project-switcher";
 import { SubmitButton } from "@/components/submit-button";
+import { getProjects } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 
 export default function AppLayout({ children }: LayoutProps<"/app">) {
@@ -11,11 +13,15 @@ export default function AppLayout({ children }: LayoutProps<"/app">) {
       <header className="border-b border-border bg-surface">
         <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
           <Link href="/app" className="text-lg font-bold tracking-tight">Тираж</Link>
+          <Suspense>
+            <CurrentProject />
+          </Suspense>
           <nav className="flex gap-4 text-sm font-medium">
             <Link href="/app" className="hover:text-accent">Публикации</Link>
             <Link href="/app/calendar" className="hover:text-accent">Календарь</Link>
             <Link href="/app/studio" className="hover:text-accent">Видеостудия</Link>
             <Link href="/app/accounts" className="hover:text-accent">Аккаунты</Link>
+            <Link href="/app/projects" className="hover:text-accent">Проекты</Link>
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">
             <Suspense>
@@ -42,4 +48,9 @@ async function UserMenu() {
       </form>
     </>
   );
+}
+
+async function CurrentProject() {
+  const { current, projects } = await getProjects();
+  return <ProjectSwitcher key={current.id} projects={projects} currentId={current.id} />;
 }

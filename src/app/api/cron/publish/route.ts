@@ -15,6 +15,8 @@ export async function POST(request: Request) {
     .update({ status: "publishing" })
     .eq("status", "scheduled")
     .lte("scheduled_at", new Date().toISOString())
+    // Без одобрения клиента (если согласование включено) пост не выходит.
+    .or("approval_status.is.null,approval_status.eq.approved")
     .select("id");
   if (error) return Response.json({ error: error.message }, { status: 500 });
 

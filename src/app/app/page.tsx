@@ -4,6 +4,7 @@ import { Composer } from "@/components/composer";
 import { LocalTime } from "@/components/local-time";
 import { ScheduledList } from "@/components/scheduled-list";
 import { SubmitButton } from "@/components/submit-button";
+import { getCurrentProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import { deleteUnpublished, retryPost } from "./actions";
 
@@ -16,6 +17,8 @@ type PostRow = {
   status: string;
   created_at: string;
   scheduled_at: string | null;
+  approval_status: "pending" | "approved" | "changes" | null;
+  approval_comment: string | null;
   post_targets: {
     id: string;
     status: string;
@@ -49,26 +52,30 @@ export default function PostsPage() {
 
 async function PostsContent() {
   const supabase = await createClient();
-  const { data: claims } = await supabase.auth.getClaims();
+  const [{ data: claims }, project] = await Promise.all([supabase.auth.getClaims(), getCurrentProject()]);
   const userId = claims?.claims?.sub as string;
-  const columns = "id, text, media, status, created_at, scheduled_at, post_targets(id, status, error, social_accounts(title))";
+  const columns =
+    "id, text, media, status, created_at, scheduled_at, approval_status, approval_comment, post_targets(id, status, error, social_accounts(title))";
   const [{ data: accounts }, { data: drafts }, { data: scheduled }, { data: posts }] = await Promise.all([
-    supabase.from("social_accounts").select("id, title, platform").eq("is_active", true).order("created_at"),
+    supabase.from("social_accounts").select("id, title, platform").eq("project_id", project.id).eq("is_active", true).order("created_at"),
     supabase
       .from("posts")
       .select(columns)
+      .eq("project_id", project.id)
       .eq("status", "draft")
       .order("updated_at", { ascending: false })
       .returns<PostRow[]>(),
     supabase
       .from("posts")
       .select(columns)
+      .eq("project_id", project.id)
       .eq("status", "scheduled")
       .order("scheduled_at", { ascending: true })
       .returns<PostRow[]>(),
     supabase
       .from("posts")
       .select(columns)
+      .eq("project_id", project.id)
       .not("status", "in", "(scheduled,draft)")
       .order("created_at", { ascending: false })
       .limit(30)
@@ -78,7 +85,7 @@ async function PostsContent() {
   return (
     <div className="space-y-8">
       {accounts?.length ? (
-        <Composer accounts={accounts} userId={userId} />
+        <Composer accounts={accounts} userId={userId} project={project} />
       ) : (
         <div className="card p-6 text-sm">
           Сначала подключите хотя бы один канал. <Link href="/app/accounts" className="link">Перейти в «Аккаунты»</Link>
@@ -122,6 +129,8 @@ async function PostsContent() {
               scheduled_at: p.scheduled_at!,
               mediaSummary: mediaSummary(p.media ?? []),
               accounts: p.post_targets.map((t) => t.social_accounts?.title ?? "Удалённый аккаунт"),
+              approval: p.approval_status,
+              approvalComment: p.approval_comment,
             }))}
           />
         </section>

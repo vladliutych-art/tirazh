@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Composer } from "@/components/composer";
+import { getCurrentProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Новый пост — Тираж" };
@@ -21,9 +22,10 @@ export default function NewPostPage({ searchParams }: PageProps<"/app/posts/new"
 async function NewPost({ searchParams }: Pick<PageProps<"/app/posts/new">, "searchParams">) {
   const { at } = await searchParams;
   const supabase = await createClient();
+  const project = await getCurrentProject();
   const [{ data: claims }, { data: accounts }] = await Promise.all([
     supabase.auth.getClaims(),
-    supabase.from("social_accounts").select("id, title, platform").eq("is_active", true).order("created_at"),
+    supabase.from("social_accounts").select("id, title, platform").eq("project_id", project.id).eq("is_active", true).order("created_at"),
   ]);
   const scheduledAt = typeof at === "string" && !Number.isNaN(Date.parse(at)) ? at : undefined;
 
@@ -38,6 +40,7 @@ async function NewPost({ searchParams }: Pick<PageProps<"/app/posts/new">, "sear
     <Composer
       accounts={accounts}
       userId={claims?.claims?.sub as string}
+      project={project}
       initialScheduledAt={scheduledAt}
       historyOnPage={false}
     />

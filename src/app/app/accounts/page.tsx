@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { SubmitButton } from "@/components/submit-button";
 import { VkConnectForm } from "@/components/vk-connect-form";
+import { MoveAccount } from "@/components/move-account";
+import { getProjects } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import { botUsername } from "@/lib/telegram";
 import { connectTelegram, removeAccount } from "./actions";
@@ -25,10 +27,12 @@ export default function AccountsPage() {
 
 async function AccountsContent() {
   const supabase = await createClient();
+  const { current, projects } = await getProjects();
   const [{ data: accounts }, { data: link }] = await Promise.all([
     supabase
       .from("social_accounts")
       .select("id, platform, title, username, is_active")
+      .eq("project_id", current.id)
       .order("created_at", { ascending: true }),
     supabase.from("telegram_links").select("tg_username").maybeSingle(),
   ]);
@@ -47,6 +51,7 @@ async function AccountsContent() {
                   {!a.is_active && <span className="text-danger"> · нет доступа, проверьте права бота</span>}
                 </p>
               </div>
+              {projects.length > 1 && <MoveAccount accountId={a.id} projects={projects} currentId={current.id} />}
               <form action={removeAccount}>
                 <input type="hidden" name="id" value={a.id} />
                 <SubmitButton pendingText="Отключаем…" className="text-sm text-muted hover:text-danger disabled:opacity-60">Отключить</SubmitButton>
@@ -54,7 +59,7 @@ async function AccountsContent() {
             </div>
           ))
         ) : (
-          <p className="p-6 text-sm text-muted">Пока ничего не подключено.</p>
+          <p className="p-6 text-sm text-muted">В проекте «{current.name}» пока ничего не подключено.</p>
         )}
       </section>
 

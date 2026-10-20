@@ -18,11 +18,13 @@ export type EditablePost = {
   media: PickedMedia[];
   accountIds: string[];
   scheduledAt: string | null;
+  approval: "pending" | "approved" | "changes" | null;
 };
 
 export function Composer({
   accounts,
   userId,
+  project,
   post,
   initialMedia = [],
   initialScheduledAt,
@@ -30,6 +32,7 @@ export function Composer({
 }: {
   accounts: Account[];
   userId: string;
+  project: { id: string; approval_required: boolean };
   post?: EditablePost;
   initialMedia?: PickedMedia[];
   /** Для нового поста из календаря: сразу режим «Запланировать» на эту дату. */
@@ -41,7 +44,9 @@ export function Composer({
   const [texts, setTexts] = useState<PostTexts>(post?.texts ?? {});
   const [media, setMedia] = useState<PickedMedia[]>(post?.media ?? initialMedia);
   const startAt = post?.scheduledAt ?? initialScheduledAt ?? null;
-  const [scheduled, setScheduled] = useState(!!startAt);
+  // В проекте с согласованием «сейчас» можно только для уже одобренного поста.
+  const needsApproval = project.approval_required && post?.approval !== "approved";
+  const [scheduled, setScheduled] = useState(!!startAt || needsApproval);
   const [when, setWhen] = useState(startAt ? toLocalInput(new Date(startAt)) : "");
   const [state, action, pending] = useActionState<ComposeState, FormData>(async (prev, formData) => {
     const result = await savePost(prev, formData);
@@ -84,6 +89,7 @@ export function Composer({
 
   return (
     <form action={action} className="card space-y-4 p-5">
+      <input type="hidden" name="project_id" value={project.id} />
       {post && <input type="hidden" name="post_id" value={post.id} />}
       {post && <input type="hidden" name="id" value={post.id} />}
       <RichTextarea name="text" value={text} onChange={setText} placeholder="Что публикуем?" />
@@ -142,7 +148,9 @@ export function Composer({
           {[
             { on: false, label: "Сейчас" },
             { on: true, label: "Запланировать" },
-          ].map((opt) => (
+          ]
+            .filter((opt) => opt.on || !needsApproval)
+            .map((opt) => (
             <button
               key={opt.label}
               type="button"
@@ -166,6 +174,13 @@ export function Composer({
         )}
       </div>
 
+      {project.approval_required && (
+        <p className="text-xs text-muted">
+          {post?.approval === "approved"
+            ? "Пост одобрен клиентом. Если поменять текст или файлы, он снова уйдёт на согласование."
+            : "В этом проекте посты согласуются с клиентом: пост выйдет в выбранное время только после одобрения."}
+        </p>
+      )}
       {hasErrors && <p className="text-sm text-danger">Уберите файлы с ошибкой, чтобы продолжить.</p>}
       {state?.error && <p className="text-sm text-danger">{state.error}</p>}
       {state?.ok && <SuccessNote kind={state.ok} historyOnPage={historyOnPage} />}
@@ -177,7 +192,9 @@ export function Composer({
             : uploading
               ? "Ждём загрузку файлов…"
               : scheduled
-                ? post?.scheduledAt ? "Сохранить расписание" : "Запланировать"
+                ? needsApproval
+                  ? "Отправить на согласование"
+                  : post?.scheduledAt ? "Сохранить расписание" : "Запланировать"
                 : "Опубликовать сейчас"}
         </button>
         <button type="submit" name="intent" value="draft" disabled={blocked} className="btn-secondary">
@@ -203,12 +220,13 @@ export function Composer({
   );
 }
 
-function SuccessNote({ kind, historyOnPage }: { kind: "published" | "scheduled" | "draft"; historyOnPage: boolean }) {
+function SuccessNote({ kind, historyOnPage }: { kind: NonNullable<ComposeState>["ok"] & string; historyOnPage: boolean }) {
   const where = historyOnPage ? null : <> — в <Link href="/app" className="link">«Публикациях»</Link></>;
   return (
     <p className="text-sm text-success">
       {kind === "published" && (historyOnPage ? "Готово! Результат по каждой соцсети — ниже." : <>Готово! Результат по каждой соцсети{where}.</>)}
       {kind === "scheduled" && <>Запланировано. Пост выйдет сам в указанное время{where}.</>}
+      {kind === "approval" && <>Отправлено на согласование. Пост выйдет в указанное время, когда клиент его одобрит{where}.</>}
       {kind === "draft" && <>Черновик сохранён{where ?? " — он в списке ниже"}.</>}
     </p>
   );

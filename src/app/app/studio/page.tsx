@@ -1,6 +1,7 @@
 import { Montserrat } from "next/font/google";
 import { Suspense } from "react";
 import { Studio } from "@/components/studio/studio";
+import { getCurrentProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Видеостудия — Тираж" };
@@ -26,14 +27,15 @@ export default function StudioPage() {
 
 async function StudioContent() {
   const supabase = await createClient();
+  const project = await getCurrentProject();
   const [{ data: claims }, { data: accounts }] = await Promise.all([
     supabase.auth.getClaims(),
-    supabase.from("social_accounts").select("id, title, platform").eq("is_active", true).order("created_at"),
+    supabase.from("social_accounts").select("id, title, platform").eq("project_id", project.id).eq("is_active", true).order("created_at"),
   ]);
   return (
     <div className={montserrat.className}>
       <div className="font-sans">
-        <Studio accounts={accounts ?? []} userId={claims?.claims?.sub as string} fontFamily={montserrat.style.fontFamily} />
+        <Studio accounts={accounts ?? []} userId={claims?.claims?.sub as string} project={project} fontFamily={montserrat.style.fontFamily} />
       </div>
     </div>
   );
