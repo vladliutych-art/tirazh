@@ -244,7 +244,7 @@ function TopTable({ posts }: { posts: StatPost[] }) {
                 <td className="whitespace-nowrap px-2 py-2 text-muted">{dfmt.format(new Date(p.at))}</td>
                 <td className="max-w-xs px-2 py-2">
                   <p className="line-clamp-1">{p.text || <span className="text-muted">Без текста</span>}</p>
-                  <p className="text-xs text-muted">{p.channel} · {p.platform === "vk" ? "VK" : "Telegram"}</p>
+                  <p className="text-xs text-muted">{p.channel} · {({ vk: "VK", instagram: "Instagram", threads: "Threads" } as Record<string, string>)[p.platform] ?? "Telegram"}</p>
                 </td>
                 <td className="px-2 py-2 text-right font-semibold tabular-nums">{nf.format(p.views)}</td>
                 <td className="px-2 py-2 text-right tabular-nums">{nf.format(p.reactions)}</td>

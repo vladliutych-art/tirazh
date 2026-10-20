@@ -91,7 +91,7 @@ async function Review({ params }: Pick<PageProps<"/review/[token]">, "params">) 
           <article key={post.id} className={`card space-y-4 p-5 ${post.approval_status === "pending" ? "border-accent" : ""}`}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
               <span className="font-semibold"><LocalTime iso={post.scheduled_at} options={{ weekday: "short", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }} /></span>
-              <span className="text-muted">{channels.map((c) => `${c.title} (${c.platform === "vk" ? "VK" : "Telegram"})`).join(", ")}</span>
+              <span className="text-muted">{channels.map((c) => `${c.title} (${({ vk: "VK", instagram: "Instagram", threads: "Threads" } as Record<string, string>)[c.platform] ?? "Telegram"})`).join(", ")}</span>
             </div>
 
             {post.media.length > 0 && (

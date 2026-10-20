@@ -1,15 +1,16 @@
 import { Suspense } from "react";
 import { SubmitButton } from "@/components/submit-button";
+import { TokenConnectForm } from "@/components/token-connect-form";
 import { VkConnectForm } from "@/components/vk-connect-form";
 import { MoveAccount } from "@/components/move-account";
 import { getProjects } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import { botUsername } from "@/lib/telegram";
-import { connectTelegram, removeAccount } from "./actions";
+import { connectInstagram, connectTelegram, connectThreads, removeAccount } from "./actions";
 
 export const metadata = { title: "Аккаунты — Тираж" };
 
-const platformNames: Record<string, string> = { telegram: "Telegram", vk: "VK" };
+const platformNames: Record<string, string> = { telegram: "Telegram", vk: "VK", instagram: "Instagram", threads: "Threads" };
 
 export default function AccountsPage() {
   return (
@@ -95,6 +96,28 @@ async function AccountsContent() {
           <li>Скопируйте ключ и вставьте его ниже. Он хранится в зашифрованном виде и даёт доступ только к этой группе.</li>
         </ol>
         <VkConnectForm />
+      </section>
+
+      <section className="card p-6">
+        <h2 className="font-semibold">Instagram</h2>
+        <p className="mt-1 text-sm text-muted">Профессиональный аккаунт («Автор» или «Бизнес»). Публикуются фото, карусели и Reels.</p>
+        <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm text-muted">
+          <li>В кабинете Meta откройте приложение → <span className="text-foreground">Instagram → API setup with Instagram login</span>.</li>
+          <li>В «Generate access tokens» добавьте свой аккаунт и нажмите <span className="text-foreground">Generate token</span>.</li>
+          <li>Скопируйте токен и вставьте ниже. Он хранится в зашифрованном виде и продлевается автоматически.</li>
+        </ol>
+        <TokenConnectForm action={connectInstagram} label="Токен доступа Instagram" placeholder="IG…" button="Подключить Instagram" />
+      </section>
+
+      <section className="card p-6">
+        <h2 className="font-semibold">Threads</h2>
+        <p className="mt-1 text-sm text-muted">Текст до 500 символов, фото, видео и карусели.</p>
+        <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm text-muted">
+          <li>В кабинете Meta откройте приложение → сценарий <span className="text-foreground">«Доступ к Threads API»</span>.</li>
+          <li>Добавьте свой профиль Threads тестировщиком и примите приглашение в настройках Threads.</li>
+          <li>Сгенерируйте токен (<span className="text-foreground">User Token Generator</span>) и вставьте ниже.</li>
+        </ol>
+        <TokenConnectForm action={connectThreads} label="Токен доступа Threads" placeholder="TH…" button="Подключить Threads" />
       </section>
       </>)}
     </div>

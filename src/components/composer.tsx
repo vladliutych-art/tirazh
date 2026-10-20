@@ -116,7 +116,7 @@ export function Composer({
           <div key={p} className="space-y-1">
             <p className="text-sm font-medium">
               Текст для {PLATFORM_NAMES[p]}
-              {p === "vk" && <span className="font-normal text-muted"> — форматирование в VK не поддерживается, уйдёт чистый текст</span>}
+              {p !== "telegram" && <span className="font-normal text-muted"> — форматирование здесь не поддерживается, уйдёт чистый текст</span>}
             </p>
             <RichTextarea value={texts[p] ?? ""} onChange={(v) => setTexts((prev) => ({ ...prev, [p]: v }))} rows={4} />
           </div>
@@ -130,13 +130,16 @@ export function Composer({
           <label key={a.id} className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="accounts" value={a.id} defaultChecked={selected.has(a.id)} className="accent-[var(--accent)]" />
             {a.title}
-            <span className="text-xs text-muted">{a.platform === "vk" ? "VK" : "Telegram"}</span>
+            <span className="text-xs text-muted">{PLATFORM_NAMES[a.platform as Platform] ?? a.platform}</span>
           </label>
         ))}
         <span className={`ml-auto text-xs ${length > TEXT_LIMIT ? "text-danger" : "text-muted"}`}>
           {length} / {limit}
         </span>
       </div>
+      {media.length === 0 && accounts.some((a) => a.platform === "instagram") && (
+        <p className="text-xs text-muted">В Instagram публикуются только посты с фото или видео — без них пост туда не уйдёт.</p>
+      )}
       {media.length > 0 && accounts.some((a) => a.platform === "vk") && (
         <p className="text-xs text-muted">В VK уйдёт только текст: по ключу сообщества VK не принимает фото и видео.</p>
       )}
@@ -235,7 +238,7 @@ function SuccessNote({ kind, historyOnPage }: { kind: NonNullable<ComposeState>[
   );
 }
 
-const PLATFORM_NAMES: Record<Platform, string> = { telegram: "Telegram", vk: "VK" };
+const PLATFORM_NAMES: Record<Platform, string> = { telegram: "Telegram", vk: "VK", instagram: "Instagram", threads: "Threads" };
 
 // Date → строка для <input type="datetime-local"> в местном времени.
 function toLocalInput(d: Date) {

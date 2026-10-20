@@ -2,7 +2,9 @@ import "server-only";
 import { textFor, toPlainText, toTelegramHtml, visibleLength, type PostTexts } from "@/lib/formatting";
 import { CAPTION_LIMIT, MEDIA_BUCKET, type MediaItem } from "@/lib/media";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { explainInstagramError, freshToken, publishToInstagram } from "@/lib/instagram";
 import { getAccountToken } from "@/lib/secrets";
+import { explainThreadsError, freshThreadsToken, publishToThreads } from "@/lib/threads";
 import { explainTelegramError, tg, tgUpload } from "@/lib/telegram";
 import { explainVkError, vk, VkError } from "@/lib/vk";
 
@@ -98,6 +100,31 @@ async function publishTo(target: Target, mainText: string, texts: PostTexts, med
       };
     } catch (err) {
       return failed(explainVkError(err));
+    }
+  }
+
+  if (account.platform === "instagram") {
+    try {
+      const saved = await getAccountToken(target.account_id);
+      if (!saved) return failed("Токен Instagram не найден. Подключите аккаунт заново.");
+      const token = await freshToken(target.account_id, saved);
+      // В Instagram форматирования нет — отправляем чистый текст.
+      const mediaId = await publishToInstagram(account.external_id, token, toPlainText(text), media);
+      return { status: "published", error: null, external_post_id: mediaId, published_at: new Date().toISOString() };
+    } catch (err) {
+      return failed(explainInstagramError(err));
+    }
+  }
+
+  if (account.platform === "threads") {
+    try {
+      const saved = await getAccountToken(target.account_id);
+      if (!saved) return failed("Токен Threads не найден. Подключите профиль заново.");
+      const token = await freshThreadsToken(target.account_id, saved);
+      const id = await publishToThreads(account.external_id, token, toPlainText(text), media);
+      return { status: "published", error: null, external_post_id: id, published_at: new Date().toISOString() };
+    } catch (err) {
+      return failed(explainThreadsError(err));
     }
   }
 

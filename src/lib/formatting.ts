@@ -2,7 +2,7 @@
 //   **жирный**  *курсив*  ~~зачёркнутый~~  ||спойлер||  `код`  [текст](https://ссылка)
 // Telegram: HTML (parse_mode=HTML). VK: форматирования нет — убираем разметку.
 
-export const PLATFORMS = ["telegram", "vk"] as const;
+export const PLATFORMS = ["telegram", "vk", "instagram", "threads"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 export type PostTexts = Partial<Record<Platform, string>>;
 

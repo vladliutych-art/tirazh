@@ -154,7 +154,7 @@ function PostChip({ post, editable: canEditPosts, expanded, onDragStart, onDragE
       {post.hasMedia && "📎 "}
       <span className={expanded ? "line-clamp-4" : "line-clamp-1"}>{post.text || "Без текста"}</span>
       <span className="mt-0.5 block text-[10px] uppercase tracking-wide text-muted">
-        {post.platforms.map((p) => (p === "vk" ? "VK" : "TG")).join(" · ")}
+        {post.platforms.map((p) => ({ vk: "VK", instagram: "IG", threads: "TH" })[p] ?? "TG").join(" · ")}
         {post.status === "failed" && " · ошибка"}
         {post.status === "partial" && " · частично"}
         {post.status === "approval_pending" && " · на согласовании"}

@@ -8,6 +8,8 @@ import { createClient, getUserId } from "@/lib/supabase/server";
 import { getCurrentProject } from "@/lib/projects";
 import { saveAccountToken } from "@/lib/secrets";
 import { botUsername } from "@/lib/telegram";
+import { explainInstagramError, getProfile } from "@/lib/instagram";
+import { explainThreadsError, getThreadsProfile } from "@/lib/threads";
 import { explainVkError, groupForToken } from "@/lib/vk";
 
 // Создаёт одноразовый код и отправляет пользователя в бота: t.me/bot?start=CODE.
@@ -89,4 +91,91 @@ export async function moveAccount(formData: FormData) {
   // RLS проверит, что и канал, и проект — свои.
   await supabase.from("social_accounts").update({ project_id: projectId }).eq("id", id);
   revalidatePath("/app", "layout");
+}
+
+export type TokenConnectState = { error?: string; ok?: string } | undefined;
+
+// Подключение Instagram по токену из кабинета Meta (API setup with Instagram login → Generate token).
+export async function connectInstagram(_prev: TokenConnectState, formData: FormData): Promise<TokenConnectState> {
+  const userId = await getUserId();
+  if (!userId) return { error: "Сессия истекла, войдите снова." };
+  const project = await getCurrentProject();
+  if (project.role !== "owner") return { error: "Подключать аккаунты может только владелец проекта." };
+
+  const token = String(formData.get("token") ?? "").trim();
+  if (token.length < 40) return { error: "Это не похоже на токен Instagram. Скопируйте его целиком." };
+
+  let profile;
+  try {
+    profile = await getProfile(token);
+  } catch (err) {
+    return { error: explainInstagramError(err) };
+  }
+  if (profile.account_type && !["BUSINESS", "MEDIA_CREATOR", "CREATOR"].includes(profile.account_type)) {
+    return { error: "Это личный аккаунт. Переключите его на профессиональный («Автор» или «Бизнес») в настройках Instagram." };
+  }
+
+  const db = createAdminClient();
+  const { data: account, error } = await db
+    .from("social_accounts")
+    .upsert(
+      {
+        user_id: userId,
+        project_id: project.id,
+        platform: "instagram",
+        external_id: String(profile.user_id),
+        title: `@${profile.username}`,
+        username: profile.username,
+        is_active: true,
+      },
+      { onConflict: "user_id,platform,external_id" },
+    )
+    .select("id")
+    .single();
+  if (error || !account) return { error: "Не удалось сохранить аккаунт." };
+
+  await saveAccountToken(account.id, token);
+  revalidatePath("/app/accounts");
+  return { ok: `Instagram @${profile.username} подключён.` };
+}
+
+// Подключение Threads по токену из кабинета Meta (Доступ к Threads API → тестировщик → Generate token).
+export async function connectThreads(_prev: TokenConnectState, formData: FormData): Promise<TokenConnectState> {
+  const userId = await getUserId();
+  if (!userId) return { error: "Сессия истекла, войдите снова." };
+  const project = await getCurrentProject();
+  if (project.role !== "owner") return { error: "Подключать аккаунты может только владелец проекта." };
+
+  const token = String(formData.get("token") ?? "").trim();
+  if (token.length < 40) return { error: "Это не похоже на токен Threads. Скопируйте его целиком." };
+
+  let profile;
+  try {
+    profile = await getThreadsProfile(token);
+  } catch (err) {
+    return { error: explainThreadsError(err) };
+  }
+
+  const db = createAdminClient();
+  const { data: account, error } = await db
+    .from("social_accounts")
+    .upsert(
+      {
+        user_id: userId,
+        project_id: project.id,
+        platform: "threads",
+        external_id: String(profile.id),
+        title: `@${profile.username}`,
+        username: profile.username,
+        is_active: true,
+      },
+      { onConflict: "user_id,platform,external_id" },
+    )
+    .select("id")
+    .single();
+  if (error || !account) return { error: "Не удалось сохранить профиль." };
+
+  await saveAccountToken(account.id, token);
+  revalidatePath("/app/accounts");
+  return { ok: `Threads @${profile.username} подключён.` };
 }
