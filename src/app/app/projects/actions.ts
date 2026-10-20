@@ -91,7 +91,9 @@ export async function deleteProject(formData: FormData) {
 
   // Посты удалятся каскадом, а их файлы в хранилище — нет: убираем их сами.
   const { data: posts } = await supabase.from("posts").select("media").eq("project_id", id);
-  const paths = (posts ?? []).flatMap((p) => ((p.media ?? []) as { path: string }[]).map((m) => m.path));
+  const paths = (posts ?? []).flatMap((p) =>
+    ((p.media ?? []) as { path: string; cover?: string }[]).flatMap((m) => (m.cover ? [m.path, m.cover] : [m.path])),
+  );
   if (paths.length) await supabase.storage.from("media").remove(paths);
 
   await supabase.from("projects").delete().eq("id", id);

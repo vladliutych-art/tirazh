@@ -3,12 +3,25 @@ import { cueAt, drawSubtitle, type Cue, type SubtitleStyle } from "./subtitles";
 
 export type FrameMode = "crop" | "blur" | "original";
 
+export type LogoOverlay = {
+  image: HTMLImageElement;
+  corner: "tl" | "tr" | "bl" | "br";
+  size: number; // доля ширины кадра
+  opacity: number;
+};
+
 export type RenderSettings = {
   mode: FrameMode;
   offset: number; // 0..1 — какую часть кадра оставить при обрезке по ширине
   cues: Cue[] | null; // время относительно начала клипа
   style: SubtitleStyle;
   fontFamily: string;
+  logo: LogoOverlay | null;
+};
+
+export type AudioSettings = {
+  videoVolume: number; // 0..1
+  music: { buffer: AudioBuffer; volume: number } | null;
 };
 
 export function outputSize(mode: FrameMode, vw: number, vh: number) {
@@ -50,8 +63,23 @@ export function drawFrame(
     ctx.drawImage(video, (W - vw * contain) / 2, (H - vh * contain) / 2, vw * contain, vh * contain);
   }
 
+  if (s.logo) drawLogo(ctx, s.logo, W, H);
   const cue = s.cues ? cueAt(s.cues, clipTime) : null;
   if (cue) drawSubtitle(ctx, cue.text, s.style, W, H, s.fontFamily);
+}
+
+function drawLogo(ctx: CanvasRenderingContext2D, logo: LogoOverlay, W: number, H: number) {
+  const { naturalWidth: lw, naturalHeight: lh } = logo.image;
+  if (!lw || !lh) return;
+  const w = W * logo.size;
+  const h = (w * lh) / lw;
+  const m = W * 0.045;
+  const x = logo.corner.endsWith("l") ? m : W - w - m;
+  const y = logo.corner.startsWith("t") ? m : H - h - m;
+  ctx.save();
+  ctx.globalAlpha = logo.opacity;
+  ctx.drawImage(logo.image, x, y, w, h);
+  ctx.restore();
 }
 
 function pickMimeType() {
@@ -71,6 +99,7 @@ export async function renderClip(
   from: number,
   to: number,
   settings: RenderSettings,
+  audio: AudioSettings,
   onProgress: (share: number) => void,
 ): Promise<{ blob: Blob; ext: "mp4" | "webm" }> {
   const video = document.createElement("video");
@@ -86,10 +115,28 @@ export async function renderClip(
   const ctx = canvas.getContext("2d")!;
   await document.fonts.load(`800 40px ${settings.fontFamily}`).catch(() => {});
 
-  // Звук идёт в запись, но не в динамики.
+  // Звук идёт в запись, но не в динамики: звук видео + музыка, каждый со своей громкостью.
   const audioCtx = new AudioContext();
   const audioOut = audioCtx.createMediaStreamDestination();
-  audioCtx.createMediaElementSource(video).connect(audioOut);
+  const videoGain = audioCtx.createGain();
+  videoGain.gain.value = audio.videoVolume;
+  audioCtx.createMediaElementSource(video).connect(videoGain).connect(audioOut);
+
+  let musicSource: AudioBufferSourceNode | null = null;
+  if (audio.music) {
+    musicSource = audioCtx.createBufferSource();
+    musicSource.buffer = audio.music.buffer;
+    musicSource.loop = true; // трек короче клипа — повторяем
+    const musicGain = audioCtx.createGain();
+    musicSource.connect(musicGain).connect(audioOut);
+    // Плавное затухание в последние 1.5 секунды клипа.
+    const length = to - from;
+    const fade = Math.min(1.5, length / 3);
+    const t0 = audioCtx.currentTime;
+    musicGain.gain.setValueAtTime(audio.music.volume, t0);
+    musicGain.gain.setValueAtTime(audio.music.volume, t0 + length - fade);
+    musicGain.gain.linearRampToValueAtTime(0, t0 + length);
+  }
 
   const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...audioOut.stream.getAudioTracks()]);
   const mimeType = pickMimeType();
@@ -104,6 +151,7 @@ export async function renderClip(
 
   recorder.start(500);
   await audioCtx.resume();
+  musicSource?.start();
   await video.play();
 
   await new Promise<void>((resolve) => {
@@ -118,6 +166,7 @@ export async function renderClip(
   });
 
   video.pause();
+  musicSource?.stop();
   recorder.stop();
   await stopped;
   stream.getTracks().forEach((t) => t.stop());
@@ -126,6 +175,36 @@ export async function renderClip(
   video.load();
 
   return { blob: new Blob(parts, { type: mimeType.split(";")[0] || "video/webm" }), ext: mimeType.includes("mp4") ? "mp4" : "webm" };
+}
+
+// Кадр клипа как картинка-обложка (JPEG) — с теми же обрезкой, логотипом и субтитрами.
+export async function renderCover(sourceUrl: string, time: number, clipStart: number, settings: RenderSettings): Promise<Blob> {
+  const video = document.createElement("video");
+  video.src = sourceUrl;
+  video.muted = true;
+  video.preload = "auto";
+  await once(video, "loadedmetadata");
+  video.currentTime = time;
+  await once(video, "seeked");
+  const { w, h } = outputSize(settings.mode, video.videoWidth, video.videoHeight);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  drawFrame(canvas.getContext("2d")!, video, settings, time - clipStart);
+  video.removeAttribute("src");
+  video.load();
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Не удалось сделать обложку"))), "image/jpeg", 0.88),
+  );
+}
+
+export async function decodeMusic(file: File): Promise<AudioBuffer> {
+  const ctx = new AudioContext();
+  try {
+    return await ctx.decodeAudioData(await file.arrayBuffer());
+  } finally {
+    await ctx.close();
+  }
 }
 
 // Звук отрезка для Whisper: моно, 16 кГц.

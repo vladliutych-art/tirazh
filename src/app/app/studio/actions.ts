@@ -1,0 +1,35 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { MEDIA_BUCKET } from "@/lib/media";
+import { createClient, getUserId } from "@/lib/supabase/server";
+
+export type LogoSettings = { corner: "tl" | "tr" | "bl" | "br"; size: number; opacity: number };
+
+function clampSettings(s: LogoSettings): LogoSettings {
+  return {
+    corner: ["tl", "tr", "bl", "br"].includes(s.corner) ? s.corner : "tr",
+    size: Math.min(0.4, Math.max(0.08, Number(s.size) || 0.18)),
+    opacity: Math.min(1, Math.max(0.2, Number(s.opacity) || 0.9)),
+  };
+}
+
+// Логотип проекта: файл уже загружен браузером в личную папку, здесь — только запись в проект.
+export async function saveProjectLogo(projectId: string, path: string | null, settings: LogoSettings) {
+  const userId = await getUserId();
+  if (!userId) return { error: "Сессия истекла" };
+  if (path && (!path.startsWith(`${userId}/`) || path.includes(".."))) return { error: "Неверный файл" };
+
+  const supabase = await createClient();
+  const { data: old } = await supabase.from("projects").select("logo_path").eq("id", projectId).maybeSingle();
+  if (!old) return { error: "Проект не найден" };
+
+  const { error } = await supabase
+    .from("projects")
+    .update({ logo_path: path, logo_settings: clampSettings(settings) })
+    .eq("id", projectId);
+  if (error) return { error: "Не удалось сохранить логотип" };
+  if (old.logo_path && old.logo_path !== path) await supabase.storage.from(MEDIA_BUCKET).remove([old.logo_path]);
+  revalidatePath("/app/studio");
+  return {};
+}

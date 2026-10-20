@@ -13,7 +13,7 @@ type Target = {
   account: { platform: string; external_id: string; is_active: boolean } | null;
 };
 
-type LoadedMedia = MediaItem & { blob: Blob; filename: string };
+type LoadedMedia = MediaItem & { blob: Blob; filename: string; coverBlob?: Blob };
 
 // Публикует пост во все его соцсети и записывает результат по каждой.
 // Повторный вызов отправляет только то, что ещё не опубликовано.
@@ -55,7 +55,9 @@ async function loadMedia(items: MediaItem[]): Promise<LoadedMedia[] | string> {
   for (const item of items) {
     const { data, error } = await db.storage.from(MEDIA_BUCKET).download(item.path);
     if (error || !data) return "Файл поста не найден в хранилище. Загрузите его заново.";
-    loaded.push({ ...item, blob: data, filename: item.path.split("/").pop() ?? "file" });
+    // Обложка необязательна: если не скачалась, видео уйдёт без неё.
+    const coverBlob = item.cover ? (await db.storage.from(MEDIA_BUCKET).download(item.cover)).data ?? undefined : undefined;
+    loaded.push({ ...item, blob: data, coverBlob, filename: item.path.split("/").pop() ?? "file" });
   }
   return loaded;
 }
@@ -156,9 +158,9 @@ async function publishToTelegram(chatId: string, text: string, media: LoadedMedi
         caption,
         parse_mode: caption ? "HTML" : undefined,
         [m.kind]: "attach://file0",
-        ...videoParams(m),
+        ...videoParams(m, 0),
       },
-      [{ name: "file0", blob: m.blob, filename: m.filename }],
+      [{ name: "file0", blob: m.blob, filename: m.filename }, ...coverFiles([m])],
     );
     firstId = msg.message_id;
   } else {
@@ -166,12 +168,12 @@ async function publishToTelegram(chatId: string, text: string, media: LoadedMedi
       type: m.kind,
       media: `attach://file${i}`,
       ...(i === 0 && caption ? { caption, parse_mode: "HTML" } : {}),
-      ...videoParams(m),
+      ...videoParams(m, i),
     }));
     const msgs = await tgUpload<{ message_id: number }[]>(
       "sendMediaGroup",
       { chat_id: chatId, media: group },
-      media.map((m, i) => ({ name: `file${i}`, blob: m.blob, filename: m.filename })),
+      [...media.map((m, i) => ({ name: `file${i}`, blob: m.blob, filename: m.filename })), ...coverFiles(media)],
     );
     firstId = msgs[0].message_id;
   }
@@ -180,9 +182,19 @@ async function publishToTelegram(chatId: string, text: string, media: LoadedMedi
   return firstId;
 }
 
-function videoParams(m: MediaItem) {
+function videoParams(m: LoadedMedia, i: number) {
   if (m.kind !== "video") return {};
-  return { width: m.width, height: m.height, duration: m.duration, supports_streaming: true };
+  return {
+    width: m.width,
+    height: m.height,
+    duration: m.duration,
+    supports_streaming: true,
+    ...(m.coverBlob ? { cover: `attach://cover${i}` } : {}),
+  };
+}
+
+function coverFiles(media: LoadedMedia[]) {
+  return media.flatMap((m, i) => (m.coverBlob ? [{ name: `cover${i}`, blob: m.coverBlob, filename: `cover${i}.jpg` }] : []));
 }
 
 function failed(error: string) {

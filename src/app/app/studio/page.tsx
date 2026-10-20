@@ -1,12 +1,14 @@
 import { Montserrat } from "next/font/google";
 import { Suspense } from "react";
+import type { LogoSettings } from "./actions";
 import { Studio } from "@/components/studio/studio";
+import { MEDIA_BUCKET } from "@/lib/media";
 import { getCurrentProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Видеостудия — Тираж" };
 
-// Шрифт субтитров: жирный, с кириллицей.
+// Шрифт субтитров: жирный, с кириллицей. Нужен только холсту, на странице не используется.
 const montserrat = Montserrat({ subsets: ["latin", "cyrillic"], weight: ["800"] });
 
 export default function StudioPage() {
@@ -15,7 +17,7 @@ export default function StudioPage() {
       <div>
         <h1 className="text-2xl font-bold">Видеостудия</h1>
         <p className="mt-1 text-sm text-muted">
-          Вырежьте отрезок, сделайте вертикальный клип с субтитрами и опубликуйте — всё прямо в браузере.
+          Нарежьте из одного видео несколько вертикальных клипов с субтитрами, музыкой и логотипом — всё прямо в браузере.
         </p>
       </div>
       <Suspense fallback={<p className="text-sm text-muted">Загрузка…</p>}>
@@ -28,15 +30,28 @@ export default function StudioPage() {
 async function StudioContent() {
   const supabase = await createClient();
   const project = await getCurrentProject();
-  const [{ data: claims }, { data: accounts }] = await Promise.all([
+  const [{ data: claims }, { data: logoRow }] = await Promise.all([
     supabase.auth.getClaims(),
-    supabase.from("social_accounts").select("id, title, platform").eq("project_id", project.id).eq("is_active", true).order("created_at"),
+    supabase.from("projects").select("logo_path, logo_settings").eq("id", project.id).single(),
   ]);
+
+  let logo: { url: string; path: string; settings: LogoSettings } | null = null;
+  if (logoRow?.logo_path) {
+    const { data } = await supabase.storage.from(MEDIA_BUCKET).createSignedUrl(logoRow.logo_path, 60 * 60 * 6);
+    if (data) logo = { url: data.signedUrl, path: logoRow.logo_path, settings: logoRow.logo_settings as LogoSettings };
+  }
+
   return (
-    <div className={montserrat.className}>
-      <div className="font-sans">
-        <Studio accounts={accounts ?? []} userId={claims?.claims?.sub as string} project={project} fontFamily={montserrat.style.fontFamily} />
-      </div>
-    </div>
+    <>
+      {/* Подключает шрифт субтитров к странице, чтобы холст мог им рисовать. */}
+      <span className={`${montserrat.className} pointer-events-none absolute opacity-0`} aria-hidden>Аа</span>
+      <Studio
+        key={project.id}
+        userId={claims?.claims?.sub as string}
+        project={project}
+        logo={logo}
+        fontFamily={montserrat.style.fontFamily}
+      />
+    </>
   );
 }

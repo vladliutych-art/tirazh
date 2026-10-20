@@ -7,7 +7,7 @@ import { MEDIA_BUCKET, parseMedia, TEXT_LIMIT } from "@/lib/media";
 import { publishPost } from "@/lib/publish";
 import { createClient, getUserId } from "@/lib/supabase/server";
 
-export type ComposeState = { error?: string; ok?: "published" | "scheduled" | "draft" | "approval" } | undefined;
+export type ComposeState = { error?: string; ok?: "published" | "scheduled" | "draft" | "approval"; postId?: string } | undefined;
 
 type Intent = "publish" | "schedule" | "draft";
 
@@ -127,6 +127,7 @@ export async function savePost(_prev: ComposeState, formData: FormData): Promise
   // Из редактора возвращаемся к списку публикаций.
   if (postId) redirect("/app");
   return {
+    postId: id,
     ok: intent === "publish" ? "published" : intent === "draft" ? "draft" : approval_status === "pending" ? "approval" : "scheduled",
   };
 }
@@ -174,9 +175,10 @@ export async function deleteUnpublished(formData: FormData) {
   if (formData.get("from") === "editor") redirect("/app");
 }
 
-async function removeUnusedFiles(before: { path: string }[] | null, after: { path: string }[]) {
-  const keep = new Set(after.map((m) => m.path));
-  const paths = (before ?? []).map((m) => m.path).filter((p) => !keep.has(p));
+async function removeUnusedFiles(before: { path: string; cover?: string }[] | null, after: { path: string; cover?: string }[]) {
+  const all = (list: { path: string; cover?: string }[]) => list.flatMap((m) => (m.cover ? [m.path, m.cover] : [m.path]));
+  const keep = new Set(all(after));
+  const paths = all(before ?? []).filter((p) => !keep.has(p));
   if (!paths.length) return;
   const supabase = await createClient();
   await supabase.storage.from(MEDIA_BUCKET).remove(paths);

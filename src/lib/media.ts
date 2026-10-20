@@ -8,6 +8,7 @@ export type MediaItem = {
   width?: number;
   height?: number;
   duration?: number;
+  cover?: string; // обложка видео: путь к картинке в том же бакете
 };
 
 export const MEDIA_BUCKET = "media";
@@ -50,7 +51,9 @@ export function parseMedia(raw: unknown, userId: string): MediaItem[] | string {
     }
     const kind = typeof it.mime === "string" ? mediaKind(it.mime) : null;
     if (!kind) return "Неподдерживаемый тип файла.";
+    const cover = typeof it.cover === "string" && it.cover.startsWith(`${userId}/`) && !it.cover.includes("..") ? it.cover : undefined;
     result.push({
+      cover: kind === "video" ? cover : undefined,
       path: it.path,
       kind,
       mime: it.mime!,

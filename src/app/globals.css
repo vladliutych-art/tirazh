@@ -86,3 +86,16 @@ body {
   padding: 0 4px;
   border-radius: 4px;
 }
+
+/* Ползунки в цвет сайта, без грубой рамки фокуса */
+.range {
+  accent-color: var(--accent);
+  border-radius: 9999px;
+}
+.range:focus {
+  outline: none;
+}
+.range:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 3px;
+}
