@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# шаблон настроек без секретов — хранить в репозитории
+!.env.example

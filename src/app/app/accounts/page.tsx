@@ -1,0 +1,84 @@
+import { Suspense } from "react";
+import { SubmitButton } from "@/components/submit-button";
+import { createClient } from "@/lib/supabase/server";
+import { botUsername } from "@/lib/telegram";
+import { connectTelegram, removeAccount } from "./actions";
+
+export const metadata = { title: "Аккаунты — Тираж" };
+
+const platformNames: Record<string, string> = { telegram: "Telegram", vk: "VK" };
+
+export default function AccountsPage() {
+  return (
+    <div className="space-y-8">
+      <div>
+        <h1 className="text-2xl font-bold">Аккаунты</h1>
+        <p className="mt-1 text-sm text-muted">Каналы и группы, куда «Тираж» публикует ваши посты.</p>
+      </div>
+      <Suspense fallback={<p className="text-sm text-muted">Загрузка…</p>}>
+        <AccountsContent />
+      </Suspense>
+    </div>
+  );
+}
+
+async function AccountsContent() {
+  const supabase = await createClient();
+  const [{ data: accounts }, { data: link }] = await Promise.all([
+    supabase
+      .from("social_accounts")
+      .select("id, platform, title, username, is_active")
+      .order("created_at", { ascending: true }),
+    supabase.from("telegram_links").select("tg_username").maybeSingle(),
+  ]);
+
+  return (
+    <div className="space-y-8">
+      <section className="card divide-y divide-border">
+        {accounts?.length ? (
+          accounts.map((a) => (
+            <div key={a.id} className="flex items-center gap-4 p-4">
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{a.title}</p>
+                <p className="text-sm text-muted">
+                  {platformNames[a.platform] ?? a.platform}
+                  {a.username ? ` · @${a.username}` : ""}
+                  {!a.is_active && <span className="text-danger"> · нет доступа, проверьте права бота</span>}
+                </p>
+              </div>
+              <form action={removeAccount}>
+                <input type="hidden" name="id" value={a.id} />
+                <SubmitButton pendingText="Отключаем…" className="text-sm text-muted hover:text-danger disabled:opacity-60">Отключить</SubmitButton>
+              </form>
+            </div>
+          ))
+        ) : (
+          <p className="p-6 text-sm text-muted">Пока ничего не подключено.</p>
+        )}
+      </section>
+
+      <section className="card p-6">
+        <h2 className="font-semibold">Telegram</h2>
+        {link ? (
+          <p className="mt-1 text-sm text-success">Telegram привязан{link.tg_username ? ` (@${link.tg_username})` : ""}.</p>
+        ) : null}
+        <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm text-muted">
+          <li>Нажмите «Подключить Telegram» и запустите бота — он привяжет ваш Telegram к «Тиражу».</li>
+          <li>
+            Добавьте <span className="font-medium text-foreground">@{botUsername()}</span> администратором в канал или группу
+            с правом «Публикация сообщений».
+          </li>
+          <li>Канал появится в списке выше. Если бот уже был в канале — перешлите ему любое сообщение оттуда.</li>
+        </ol>
+        <form action={connectTelegram} className="mt-5">
+          <SubmitButton pendingText="Открываем Telegram…">{link ? "Привязать заново" : "Подключить Telegram"}</SubmitButton>
+        </form>
+      </section>
+
+      <section className="card p-6 opacity-70">
+        <h2 className="font-semibold">VK</h2>
+        <p className="mt-1 text-sm text-muted">Скоро: группы и страницы ВКонтакте.</p>
+      </section>
+    </div>
+  );
+}

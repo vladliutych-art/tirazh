@@ -1,0 +1,60 @@
+"use client";
+
+import Link from "next/link";
+import { useActionState } from "react";
+import type { AuthState } from "@/app/auth/actions";
+
+type Props = {
+  mode: "login" | "signup";
+  action: (prev: AuthState, formData: FormData) => Promise<AuthState>;
+  initialError?: string;
+};
+
+export function AuthForm({ mode, action, initialError }: Props) {
+  const [state, formAction, pending] = useActionState(action, initialError ? { error: initialError } : undefined);
+  const isLogin = mode === "login";
+
+  return (
+    <div className="mx-auto w-full max-w-sm">
+      <Link href="/" className="text-2xl font-bold tracking-tight">Тираж</Link>
+      <h1 className="mt-8 text-xl font-semibold">{isLogin ? "Вход" : "Регистрация"}</h1>
+      <p className="mt-1 text-sm text-muted">
+        {isLogin ? "Публикуйте во все соцсети из одного окна." : "Бесплатно. Карта не нужна."}
+      </p>
+
+      {state?.message ? (
+        <p className="mt-6 rounded-lg bg-accent-soft p-4 text-sm">{state.message}</p>
+      ) : (
+        <form action={formAction} className="mt-6 space-y-4">
+          <label className="block">
+            <span className="text-sm font-medium">Email</span>
+            <input name="email" type="email" required autoComplete="email" className="input mt-1" />
+          </label>
+          <label className="block">
+            <span className="text-sm font-medium">Пароль</span>
+            <input
+              name="password"
+              type="password"
+              required
+              minLength={isLogin ? undefined : 8}
+              autoComplete={isLogin ? "current-password" : "new-password"}
+              className="input mt-1"
+            />
+          </label>
+          {state?.error && <p className="text-sm text-danger">{state.error}</p>}
+          <button type="submit" disabled={pending} className="btn-primary w-full">
+            {pending ? "Подождите…" : isLogin ? "Войти" : "Создать аккаунт"}
+          </button>
+        </form>
+      )}
+
+      <p className="mt-6 text-sm text-muted">
+        {isLogin ? (
+          <>Нет аккаунта? <Link href="/signup" className="link">Зарегистрируйтесь</Link></>
+        ) : (
+          <>Уже есть аккаунт? <Link href="/login" className="link">Войдите</Link></>
+        )}
+      </p>
+    </div>
+  );
+}
