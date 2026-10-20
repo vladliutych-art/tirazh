@@ -6,8 +6,8 @@ export const PLATFORMS = ["telegram", "vk"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 export type PostTexts = Partial<Record<Platform, string>>;
 
-// *курсив* — только если звёздочки не стоят вплотную к буквам/цифрам (2*3*4 не трогаем).
-const ITALIC = /(^|[^*\p{L}\p{N}])\*([^*\s](?:[^*\n]*?[^*\s])?)\*(?![*\p{L}\p{N}])/gu;
+// *курсив* — в том числе внутри слова (так ставит кнопка «К»), но не вплотную к цифрам: 2*3*4 не трогаем.
+const ITALIC = /(^|[^*\p{N}])\*([^*\s\p{N}](?:[^*\n]*?[^*\s\p{N}])?)\*(?![*\p{N}])/gu;
 const LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
 
 function escapeHtml(s: string) {

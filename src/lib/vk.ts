@@ -47,23 +47,3 @@ export function explainVkError(err: unknown): string {
   }
   return "Не удалось связаться с VK.";
 }
-
-// Фото для поста через загрузку «для сообщений»: обычная загрузка на стену
-// ключу сообщества запрещена (ошибка 27). Возвращает строку вложения photo<owner>_<id>.
-export async function uploadPhotoForWall(token: string, blob: Blob, filename: string): Promise<string> {
-  const server = await vk<{ upload_url: string }>("photos.getMessagesUploadServer", token);
-  const form = new FormData();
-  form.append("photo", blob, filename);
-  const uploaded = (await (await fetch(server.upload_url, { method: "POST", body: form })).json()) as {
-    server: number;
-    photo: string;
-    hash: string;
-  };
-  if (!uploaded.photo || uploaded.photo === "[]") throw new VkError(0, "VK не принял файл фото");
-  const [saved] = await vk<{ id: number; owner_id: number; access_key?: string }[]>("photos.saveMessagesPhoto", token, {
-    server: uploaded.server,
-    photo: uploaded.photo,
-    hash: uploaded.hash,
-  });
-  return `photo${saved.owner_id}_${saved.id}${saved.access_key ? `_${saved.access_key}` : ""}`;
-}

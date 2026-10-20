@@ -40,6 +40,21 @@ if (cronSecret) {
       console.error("расписание: сайт недоступен", err.message);
     }
   }, 30_000);
+  // Статистика постов: сразу при запуске и потом раз в 15 минут.
+  const tickStats = async () => {
+    try {
+      const r = await fetch("http://localhost:3000/api/cron/stats", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${cronSecret}` },
+      });
+      const body = await r.json();
+      console.log(`статистика: обновлено постов — ${body.updated ?? 0}${body.errors?.length ? `, ошибок — ${body.errors.length}` : ""}`);
+    } catch (err) {
+      console.error("статистика: сайт недоступен", err.message);
+    }
+  };
+  setTimeout(tickStats, 5_000);
+  setInterval(tickStats, 15 * 60_000);
 } else {
   console.warn("CRON_SECRET не задан — запланированные посты публиковаться не будут.");
 }

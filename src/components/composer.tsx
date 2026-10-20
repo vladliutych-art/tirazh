@@ -137,6 +137,9 @@ export function Composer({
           {length} / {limit}
         </span>
       </div>
+      {media.length > 0 && accounts.some((a) => a.platform === "vk") && (
+        <p className="text-xs text-muted">В VK уйдёт только текст: по ключу сообщества VK не принимает фото и видео.</p>
+      )}
       {media.length > 0 && length > CAPTION_LIMIT && (
         <p className="text-xs text-muted">
           Подпись к медиа в Telegram — до {CAPTION_LIMIT} символов, поэтому текст уйдёт отдельным сообщением сразу после фото.

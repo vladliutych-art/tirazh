@@ -4,7 +4,7 @@ import { CAPTION_LIMIT, MEDIA_BUCKET, type MediaItem } from "@/lib/media";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAccountToken } from "@/lib/secrets";
 import { explainTelegramError, tg, tgUpload } from "@/lib/telegram";
-import { explainVkError, uploadPhotoForWall, vk, VkError } from "@/lib/vk";
+import { explainVkError, vk, VkError } from "@/lib/vk";
 
 type Target = {
   id: string;
@@ -104,36 +104,15 @@ async function publishTo(target: Target, mainText: string, texts: PostTexts, med
   return failed(`Публикация в ${account.platform} пока не поддерживается.`);
 }
 
-// VK по ключу сообщества: текст + фото (если VK их примет). Видео ключ сообщества не умеет.
+// VK по ключу сообщества: только текст и ссылки. Фото и видео VK молча выбрасывает
+// из поста (загрузка на стену разрешена лишь приложениям с расширенными правами).
 async function publishToVk(token: string, groupId: number, text: string, media: LoadedMedia[]) {
-  const notes: string[] = [];
-  const attachments: string[] = [];
-
-  for (const m of media.filter((x) => x.kind === "photo")) {
-    try {
-      attachments.push(await uploadPhotoForWall(token, m.blob, m.filename));
-    } catch (err) {
-      console.error("vk photo upload failed", err);
-      notes.push("VK не принял фото — пост вышел без них");
-      break;
-    }
-  }
-  if (media.some((m) => m.kind === "video")) notes.push("видео в VK пока не поддерживаются — пост вышел без видео");
-
-  if (!text && !attachments.length) throw new VkError(0, "нечего публиковать: нет текста, а фото и видео VK не принял.");
-
-  const res = await vk<{ post_id: number }>("wall.post", token, {
-    owner_id: -groupId,
-    from_group: 1,
-    message: text || undefined,
-    attachments: attachments.join(",") || undefined,
-  });
-  return { postId: res.post_id, note: notes.length ? capitalize(notes.join("; ")) + "." : null };
+  if (!text) throw new VkError(0, "в VK можно опубликовать только текст, а в этом посте его нет.");
+  const res = await vk<{ post_id: number }>("wall.post", token, { owner_id: -groupId, from_group: 1, message: text });
+  const note = media.length ? "VK по ключу сообщества принимает только текст — фото и видео не отправлены." : null;
+  return { postId: res.post_id, note };
 }
 
-function capitalize(s: string) {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
 
 // Текст без медиа — обычное сообщение. Одно медиа — фото/видео с подписью.
 // Несколько — альбом. Если текст длиннее подписи, он уходит следом отдельно.

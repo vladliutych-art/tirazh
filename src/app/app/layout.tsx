@@ -20,6 +20,7 @@ export default function AppLayout({ children }: LayoutProps<"/app">) {
             <Link href="/app" className="hover:text-accent">Публикации</Link>
             <Link href="/app/calendar" className="hover:text-accent">Календарь</Link>
             <Link href="/app/studio" className="hover:text-accent">Видеостудия</Link>
+            <Link href="/app/analytics" className="hover:text-accent">Аналитика</Link>
             <Link href="/app/accounts" className="hover:text-accent">Аккаунты</Link>
             <Link href="/app/projects" className="hover:text-accent">Проекты</Link>
           </nav>
