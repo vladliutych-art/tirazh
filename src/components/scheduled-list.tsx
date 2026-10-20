@@ -1,0 +1,63 @@
+"use client";
+
+import { cancelScheduled, publishScheduledNow } from "@/app/app/actions";
+import { SubmitButton } from "@/components/submit-button";
+
+export type ScheduledPost = {
+  id: string;
+  text: string;
+  scheduled_at: string;
+  mediaSummary: string;
+  accounts: string[];
+};
+
+// Запланированные посты, сгруппированные по дням в часовом поясе пользователя.
+export function ScheduledList({ posts }: { posts: ScheduledPost[] }) {
+  const dayFormat = new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+  const timeFormat = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
+
+  const groups = new Map<string, ScheduledPost[]>();
+  for (const post of posts) {
+    const day = dayFormat.format(new Date(post.scheduled_at));
+    groups.set(day, [...(groups.get(day) ?? []), post]);
+  }
+
+  return (
+    <div className="space-y-4" suppressHydrationWarning>
+      {[...groups].map(([day, items]) => (
+        <div key={day}>
+          <h3 className="mb-2 text-sm font-medium capitalize text-muted" suppressHydrationWarning>{day}</h3>
+          <ul className="card divide-y divide-border">
+            {items.map((post) => (
+              <li key={post.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 p-4">
+                <span className="w-12 shrink-0 font-semibold tabular-nums" suppressHydrationWarning>
+                  {timeFormat.format(new Date(post.scheduled_at))}
+                </span>
+                <div className="min-w-0 flex-1">
+                  {post.text && <p className="line-clamp-2 whitespace-pre-line text-sm">{post.text}</p>}
+                  <p className="mt-1 text-xs text-muted">
+                    {[post.mediaSummary, post.accounts.join(", ")].filter(Boolean).join(" · ")}
+                  </p>
+                </div>
+                <div className="flex gap-3 text-sm">
+                  <form action={publishScheduledNow}>
+                    <input type="hidden" name="id" value={post.id} />
+                    <SubmitButton pendingText="Публикуем…" className="font-medium text-accent hover:underline disabled:opacity-60">
+                      Опубликовать сейчас
+                    </SubmitButton>
+                  </form>
+                  <form action={cancelScheduled}>
+                    <input type="hidden" name="id" value={post.id} />
+                    <SubmitButton pendingText="Отменяем…" className="text-muted hover:text-danger disabled:opacity-60">
+                      Отменить
+                    </SubmitButton>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}

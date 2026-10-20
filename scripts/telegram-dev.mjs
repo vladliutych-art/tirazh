@@ -24,6 +24,26 @@ await api("deleteWebhook");
 const me = await api("getMe");
 console.log(`Слушаю бота @${me.result?.username}. Ctrl+C — остановить.`);
 
+// Раз в 30 секунд публикуем запланированные посты, время которых наступило.
+const cronSecret = process.env.CRON_SECRET;
+if (cronSecret) {
+  setInterval(async () => {
+    try {
+      const r = await fetch("http://localhost:3000/api/cron/publish", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${cronSecret}` },
+      });
+      const body = await r.json();
+      const n = Object.keys(body.published ?? {}).length;
+      if (n) console.log(`расписание: опубликовано постов — ${n}`);
+    } catch (err) {
+      console.error("расписание: сайт недоступен", err.message);
+    }
+  }, 30_000);
+} else {
+  console.warn("CRON_SECRET не задан — запланированные посты публиковаться не будут.");
+}
+
 let offset = 0;
 for (;;) {
   try {

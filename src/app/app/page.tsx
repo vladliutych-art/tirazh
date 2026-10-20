@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Composer } from "@/components/composer";
+import { LocalTime } from "@/components/local-time";
+import { ScheduledList } from "@/components/scheduled-list";
 import { SubmitButton } from "@/components/submit-button";
 import { createClient } from "@/lib/supabase/server";
 import { retryPost } from "./actions";
@@ -13,6 +15,7 @@ type PostRow = {
   media: { kind: string }[];
   status: string;
   created_at: string;
+  scheduled_at: string | null;
   post_targets: {
     id: string;
     status: string;
@@ -29,8 +32,6 @@ const postStatus: Record<string, { label: string; className: string }> = {
   scheduled: { label: "Запланировано", className: "text-muted" },
   draft: { label: "Черновик", className: "text-muted" },
 };
-
-const dateFormat = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" });
 
 export default function PostsPage() {
   return (
@@ -50,11 +51,19 @@ async function PostsContent() {
   const supabase = await createClient();
   const { data: claims } = await supabase.auth.getClaims();
   const userId = claims?.claims?.sub as string;
-  const [{ data: accounts }, { data: posts }] = await Promise.all([
+  const columns = "id, text, media, status, created_at, scheduled_at, post_targets(id, status, error, social_accounts(title))";
+  const [{ data: accounts }, { data: scheduled }, { data: posts }] = await Promise.all([
     supabase.from("social_accounts").select("id, title, platform").eq("is_active", true).order("created_at"),
     supabase
       .from("posts")
-      .select("id, text, media, status, created_at, post_targets(id, status, error, social_accounts(title))")
+      .select(columns)
+      .eq("status", "scheduled")
+      .order("scheduled_at", { ascending: true })
+      .returns<PostRow[]>(),
+    supabase
+      .from("posts")
+      .select(columns)
+      .neq("status", "scheduled")
       .order("created_at", { ascending: false })
       .limit(30)
       .returns<PostRow[]>(),
@@ -70,6 +79,21 @@ async function PostsContent() {
         </div>
       )}
 
+      {scheduled?.length ? (
+        <section className="space-y-3">
+          <h2 className="font-semibold">Запланировано</h2>
+          <ScheduledList
+            posts={scheduled.map((p) => ({
+              id: p.id,
+              text: p.text,
+              scheduled_at: p.scheduled_at!,
+              mediaSummary: mediaSummary(p.media ?? []),
+              accounts: p.post_targets.map((t) => t.social_accounts?.title ?? "Удалённый аккаунт"),
+            }))}
+          />
+        </section>
+      ) : null}
+
       <section className="space-y-3">
         <h2 className="font-semibold">История</h2>
         {posts?.length ? (
@@ -79,7 +103,7 @@ async function PostsContent() {
               <article key={post.id} className="card p-4">
                 <div className="flex items-center gap-3 text-sm">
                   <span className={`font-medium ${status.className}`}>{status.label}</span>
-                  <span className="text-muted">{dateFormat.format(new Date(post.created_at))}</span>
+                  <span className="text-muted"><LocalTime iso={post.scheduled_at ?? post.created_at} /></span>
                   {(post.status === "failed" || post.status === "partial") && (
                     <form action={retryPost} className="ml-auto">
                       <input type="hidden" name="id" value={post.id} />
