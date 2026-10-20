@@ -1,0 +1,69 @@
+import { Suspense } from "react";
+import { CalendarView, type CalendarPost } from "@/components/calendar-view";
+import { createClient } from "@/lib/supabase/server";
+
+export const metadata = { title: "Календарь — Тираж" };
+
+type Row = {
+  id: string;
+  text: string;
+  status: string;
+  media: unknown[];
+  created_at: string;
+  scheduled_at: string | null;
+  post_targets: { published_at: string | null; social_accounts: { platform: string } | null }[];
+};
+
+export default function CalendarPage({ searchParams }: PageProps<"/app/calendar">) {
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold">Календарь</h1>
+        <p className="mt-1 text-sm text-muted">Контент-план: что запланировано и что уже вышло.</p>
+      </div>
+      <Suspense fallback={<p className="text-sm text-muted">Загрузка…</p>}>
+        <CalendarContent searchParams={searchParams} />
+      </Suspense>
+    </div>
+  );
+}
+
+async function CalendarContent({ searchParams }: Pick<PageProps<"/app/calendar">, "searchParams">) {
+  // createClient() помечает рендер как «на запросе» — после этого можно брать текущую дату.
+  const supabase = await createClient();
+  const sp = await searchParams;
+  const view = sp.view === "week" ? "week" : "month";
+  const anchor = typeof sp.d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) ? sp.d : new Date().toISOString().slice(0, 10);
+
+  // Берём с запасом ±45 дней: точная разбивка по местным дням — в браузере.
+  const center = new Date(`${anchor}T12:00:00Z`).getTime();
+  const from = new Date(center - 45 * 86_400_000).toISOString();
+  const to = new Date(center + 45 * 86_400_000).toISOString();
+
+  const columns = "id, text, status, media, created_at, scheduled_at, post_targets(published_at, social_accounts(platform))";
+  const [{ data: scheduled }, { data: published }] = await Promise.all([
+    supabase.from("posts").select(columns).eq("status", "scheduled").gte("scheduled_at", from).lte("scheduled_at", to).returns<Row[]>(),
+    supabase
+      .from("posts")
+      .select(columns)
+      .in("status", ["published", "partial", "failed", "publishing"])
+      .gte("created_at", from)
+      .lte("created_at", to)
+      .returns<Row[]>(),
+  ]);
+
+  const posts: CalendarPost[] = [...(scheduled ?? []), ...(published ?? [])].map((p) => ({
+    id: p.id,
+    text: p.text,
+    status: p.status,
+    at: p.status === "scheduled" ? p.scheduled_at! : firstPublished(p) ?? p.scheduled_at ?? p.created_at,
+    platforms: [...new Set(p.post_targets.map((t) => t.social_accounts?.platform).filter((x): x is string => !!x))],
+    hasMedia: (p.media ?? []).length > 0,
+  }));
+
+  return <CalendarView posts={posts} view={view} anchor={anchor} />;
+}
+
+function firstPublished(p: Row) {
+  return p.post_targets.map((t) => t.published_at).filter((x): x is string => !!x).sort()[0] ?? null;
+}

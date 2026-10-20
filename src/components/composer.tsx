@@ -22,19 +22,23 @@ export function Composer({
   userId,
   post,
   initialMedia = [],
+  initialScheduledAt,
   historyOnPage = true,
 }: {
   accounts: Account[];
   userId: string;
   post?: EditablePost;
   initialMedia?: PickedMedia[];
+  /** Для нового поста из календаря: сразу режим «Запланировать» на эту дату. */
+  initialScheduledAt?: string;
   /** false — на странице нет истории, показываем ссылку на «Публикации». */
   historyOnPage?: boolean;
 }) {
   const [text, setText] = useState(post?.text ?? "");
   const [media, setMedia] = useState<PickedMedia[]>(post?.media ?? initialMedia);
-  const [scheduled, setScheduled] = useState(!!post?.scheduledAt);
-  const [when, setWhen] = useState(post?.scheduledAt ? toLocalInput(new Date(post.scheduledAt)) : "");
+  const startAt = post?.scheduledAt ?? initialScheduledAt ?? null;
+  const [scheduled, setScheduled] = useState(!!startAt);
+  const [when, setWhen] = useState(startAt ? toLocalInput(new Date(startAt)) : "");
   const [state, action, pending] = useActionState<ComposeState, FormData>(async (prev, formData) => {
     const result = await savePost(prev, formData);
     if (result?.ok && !post) {

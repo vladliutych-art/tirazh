@@ -146,3 +146,21 @@ async function removeUnusedFiles(before: { path: string }[] | null, after: { pat
   const supabase = await createClient();
   await supabase.storage.from(MEDIA_BUCKET).remove(paths);
 }
+
+// Перенос запланированного поста на другую дату (из календаря).
+export async function reschedulePost(postId: string, iso: string): Promise<{ error?: string }> {
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return { error: "Неверная дата." };
+  if (when.getTime() < Date.now() + 60_000) return { error: "Нельзя перенести пост в прошлое." };
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("posts")
+    .update({ scheduled_at: when.toISOString(), updated_at: new Date().toISOString() })
+    .eq("id", postId)
+    .eq("status", "scheduled")
+    .select("id");
+  if (!data?.length) return { error: "Пост уже опубликован или удалён." };
+  revalidatePath("/app/calendar");
+  revalidatePath("/app");
+  return {};
+}
