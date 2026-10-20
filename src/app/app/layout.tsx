@@ -44,6 +44,7 @@ async function UserMenu() {
   return (
     <>
       <span className="hidden text-muted sm:inline">{data.claims.email as string | undefined}</span>
+      <Link href="/app/plan" className="text-muted hover:text-foreground">Тариф</Link>
       <form action={logout}>
         <SubmitButton pendingText="Выходим…" className="text-muted hover:text-foreground">Выйти</SubmitButton>
       </form>

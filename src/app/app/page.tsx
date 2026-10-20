@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Composer } from "@/components/composer";
+import { Onboarding } from "@/components/onboarding";
 import { LocalTime } from "@/components/local-time";
 import { ScheduledList } from "@/components/scheduled-list";
 import { SubmitButton } from "@/components/submit-button";
@@ -43,6 +44,9 @@ export default function PostsPage() {
         <h1 className="text-2xl font-bold">Публикации</h1>
         <p className="mt-1 text-sm text-muted">Напишите пост один раз — он уйдёт во все отмеченные аккаунты.</p>
       </div>
+      <Suspense>
+        <Onboarding />
+      </Suspense>
       <Suspense fallback={<p className="text-sm text-muted">Загрузка…</p>}>
         <PostsContent />
       </Suspense>
@@ -88,7 +92,9 @@ async function PostsContent() {
       {!editable ? (
         <div className="card p-4 text-sm text-muted">У вас роль «Наблюдатель» в этом проекте: можно смотреть посты и календарь, но не менять их.</div>
       ) : accounts?.length ? (
-        <Composer accounts={accounts} userId={userId} project={project} />
+        <div id="composer" className="scroll-mt-4">
+          <Composer accounts={accounts} userId={userId} project={project} />
+        </div>
       ) : (
         <div className="card p-6 text-sm">
           Сначала подключите хотя бы один канал. <Link href="/app/accounts" className="link">Перейти в «Аккаунты»</Link>
