@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { deleteUnpublished, savePost, type ComposeState } from "@/app/app/actions";
 import { MediaPicker, type PickedMedia } from "@/components/media-picker";
+import { RichTextarea } from "@/components/rich-textarea";
+import { visibleLength, type Platform, type PostTexts } from "@/lib/formatting";
 import { CAPTION_LIMIT, TEXT_LIMIT } from "@/lib/media";
 
 type Account = { id: string; title: string; platform: string };
@@ -12,6 +14,7 @@ type Account = { id: string; title: string; platform: string };
 export type EditablePost = {
   id: string;
   text: string;
+  texts: PostTexts;
   media: PickedMedia[];
   accountIds: string[];
   scheduledAt: string | null;
@@ -35,6 +38,7 @@ export function Composer({
   historyOnPage?: boolean;
 }) {
   const [text, setText] = useState(post?.text ?? "");
+  const [texts, setTexts] = useState<PostTexts>(post?.texts ?? {});
   const [media, setMedia] = useState<PickedMedia[]>(post?.media ?? initialMedia);
   const startAt = post?.scheduledAt ?? initialScheduledAt ?? null;
   const [scheduled, setScheduled] = useState(!!startAt);
@@ -43,6 +47,7 @@ export function Composer({
     const result = await savePost(prev, formData);
     if (result?.ok && !post) {
       setText("");
+      setTexts({});
       setScheduled(false);
       setMedia((old) => {
         old.forEach((m) => URL.revokeObjectURL(m.previewUrl));
@@ -56,6 +61,17 @@ export function Composer({
   const hasErrors = media.some((m) => m.status === "error");
   const ready = media.filter((m) => m.status === "ready" && m.item).map((m) => m.item!);
   const limit = media.length ? CAPTION_LIMIT : TEXT_LIMIT;
+  const length = visibleLength(text);
+  const platforms = [...new Set(accounts.map((a) => a.platform as Platform))];
+
+  function toggleOwnText(p: Platform) {
+    setTexts((prev) => {
+      const next = { ...prev };
+      if (p in next) delete next[p];
+      else next[p] = text;
+      return next;
+    });
+  }
   // datetime-local даёт местное время без пояса — переводим в UTC здесь, в браузере.
   const scheduledIso = scheduled && when ? new Date(when).toISOString() : "";
   const selected = new Set(post ? post.accountIds : accounts.map((a) => a.id));
@@ -70,14 +86,35 @@ export function Composer({
     <form action={action} className="card space-y-4 p-5">
       {post && <input type="hidden" name="post_id" value={post.id} />}
       {post && <input type="hidden" name="id" value={post.id} />}
-      <textarea
-        name="text"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        rows={6}
-        placeholder="Что публикуем?"
-        className="input resize-y text-base"
-      />
+      <RichTextarea name="text" value={text} onChange={setText} placeholder="Что публикуем?" />
+      <input type="hidden" name="texts" value={JSON.stringify(texts)} />
+      {platforms.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted">Свой текст для:</span>
+          {platforms.map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => toggleOwnText(p)}
+              aria-pressed={p in texts}
+              className={`rounded-lg border px-2.5 py-1 font-medium ${p in texts ? "border-accent bg-accent-soft" : "border-border hover:border-foreground/30"}`}
+            >
+              {PLATFORM_NAMES[p]}
+            </button>
+          ))}
+        </div>
+      )}
+      {platforms
+        .filter((p) => p in texts)
+        .map((p) => (
+          <div key={p} className="space-y-1">
+            <p className="text-sm font-medium">
+              Текст для {PLATFORM_NAMES[p]}
+              {p === "vk" && <span className="font-normal text-muted"> — форматирование в VK не поддерживается, уйдёт чистый текст</span>}
+            </p>
+            <RichTextarea value={texts[p] ?? ""} onChange={(v) => setTexts((prev) => ({ ...prev, [p]: v }))} rows={4} />
+          </div>
+        ))}
       <input type="hidden" name="media" value={JSON.stringify(ready)} />
       <input type="hidden" name="scheduled_at" value={scheduledIso} />
       <MediaPicker userId={userId} value={media} onChange={setMedia} />
@@ -90,11 +127,11 @@ export function Composer({
             <span className="text-xs text-muted">{a.platform === "vk" ? "VK" : "Telegram"}</span>
           </label>
         ))}
-        <span className={`ml-auto text-xs ${text.length > TEXT_LIMIT ? "text-danger" : "text-muted"}`}>
-          {text.length} / {limit}
+        <span className={`ml-auto text-xs ${length > TEXT_LIMIT ? "text-danger" : "text-muted"}`}>
+          {length} / {limit}
         </span>
       </div>
-      {media.length > 0 && text.length > CAPTION_LIMIT && (
+      {media.length > 0 && length > CAPTION_LIMIT && (
         <p className="text-xs text-muted">
           Подпись к медиа в Telegram — до {CAPTION_LIMIT} символов, поэтому текст уйдёт отдельным сообщением сразу после фото.
         </p>
@@ -176,6 +213,8 @@ function SuccessNote({ kind, historyOnPage }: { kind: "published" | "scheduled" 
     </p>
   );
 }
+
+const PLATFORM_NAMES: Record<Platform, string> = { telegram: "Telegram", vk: "VK" };
 
 // Date → строка для <input type="datetime-local"> в местном времени.
 function toLocalInput(d: Date) {

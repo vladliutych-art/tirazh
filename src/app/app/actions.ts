@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { parseTexts, visibleLength } from "@/lib/formatting";
 import { MEDIA_BUCKET, parseMedia, TEXT_LIMIT } from "@/lib/media";
 import { publishPost } from "@/lib/publish";
 import { createClient, getUserId } from "@/lib/supabase/server";
@@ -24,7 +25,10 @@ export async function savePost(_prev: ComposeState, formData: FormData): Promise
   const accountIds = formData.getAll("accounts").map(String);
   const media = parseMedia(formData.get("media"), userId);
   if (typeof media === "string") return { error: media };
-  if (text.length > TEXT_LIMIT) return { error: `Текст длиннее ${TEXT_LIMIT} символов.` };
+  const texts = parseTexts(formData.get("texts"));
+  for (const t of [text, ...Object.values(texts)]) {
+    if (visibleLength(t) > TEXT_LIMIT) return { error: `Текст длиннее ${TEXT_LIMIT} символов.` };
+  }
 
   if (intent === "draft") {
     if (!text && !media.length) return { error: "Пустой черновик сохранять незачем — напишите хоть пару слов." };
@@ -46,6 +50,7 @@ export async function savePost(_prev: ComposeState, formData: FormData): Promise
   const supabase = await createClient();
   const fields = {
     text,
+    texts,
     media,
     status: intent === "publish" ? "publishing" : intent === "schedule" ? "scheduled" : "draft",
     scheduled_at: scheduledAt?.toISOString() ?? null,

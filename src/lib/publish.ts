@@ -1,4 +1,5 @@
 import "server-only";
+import { textFor, toPlainText, toTelegramHtml, visibleLength, type PostTexts } from "@/lib/formatting";
 import { CAPTION_LIMIT, MEDIA_BUCKET, type MediaItem } from "@/lib/media";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAccountToken } from "@/lib/secrets";
@@ -19,7 +20,7 @@ type LoadedMedia = MediaItem & { blob: Blob; filename: string };
 export async function publishPost(postId: string) {
   const db = createAdminClient();
 
-  const { data: post } = await db.from("posts").select("id, text, media").eq("id", postId).single();
+  const { data: post } = await db.from("posts").select("id, text, texts, media").eq("id", postId).single();
   if (!post) throw new Error("Пост не найден");
 
   await db.from("posts").update({ status: "publishing" }).eq("id", postId);
@@ -36,7 +37,7 @@ export async function publishPost(postId: string) {
 
   for (const target of pending) {
     const result =
-      typeof media === "string" ? failed(media) : await publishTo(target, post.text, media);
+      typeof media === "string" ? failed(media) : await publishTo(target, post.text, post.texts as PostTexts, media);
     await db.from("post_targets").update(result).eq("id", target.id);
   }
 
@@ -59,10 +60,13 @@ async function loadMedia(items: MediaItem[]): Promise<LoadedMedia[] | string> {
   return loaded;
 }
 
-async function publishTo(target: Target, text: string, media: LoadedMedia[]) {
+async function publishTo(target: Target, mainText: string, texts: PostTexts, media: LoadedMedia[]) {
   const account = target.account;
   if (!account) return failed("Аккаунт удалён.");
   if (!account.is_active) return failed("Аккаунт отключён: проверьте права бота или переподключите его.");
+
+  // Свой текст для этой соцсети, если задан, иначе основной.
+  const text = textFor(account.platform, mainText, texts);
 
   if (account.platform === "telegram") {
     try {
@@ -82,7 +86,8 @@ async function publishTo(target: Target, text: string, media: LoadedMedia[]) {
     try {
       const token = await getAccountToken(target.account_id);
       if (!token) return failed("Ключ VK не найден. Подключите группу заново.");
-      const { postId, note } = await publishToVk(token, Number(account.external_id), text, media);
+      // В VK форматирования нет — отправляем чистый текст.
+      const { postId, note } = await publishToVk(token, Number(account.external_id), toPlainText(text), media);
       return {
         status: "published",
         error: note,
@@ -131,13 +136,14 @@ function capitalize(s: string) {
 // Текст без медиа — обычное сообщение. Одно медиа — фото/видео с подписью.
 // Несколько — альбом. Если текст длиннее подписи, он уходит следом отдельно.
 async function publishToTelegram(chatId: string, text: string, media: LoadedMedia[]): Promise<number> {
+  const html = toTelegramHtml(text);
   if (!media.length) {
-    const msg = await tg<{ message_id: number }>("sendMessage", { chat_id: chatId, text });
+    const msg = await tg<{ message_id: number }>("sendMessage", { chat_id: chatId, text: html, parse_mode: "HTML" });
     return msg.message_id;
   }
 
-  const captionFits = text.length <= CAPTION_LIMIT;
-  const caption = captionFits && text ? text : undefined;
+  const captionFits = visibleLength(text) <= CAPTION_LIMIT;
+  const caption = captionFits && text ? html : undefined;
   let firstId: number;
 
   if (media.length === 1) {
@@ -148,6 +154,7 @@ async function publishToTelegram(chatId: string, text: string, media: LoadedMedi
       {
         chat_id: chatId,
         caption,
+        parse_mode: caption ? "HTML" : undefined,
         [m.kind]: "attach://file0",
         ...videoParams(m),
       },
@@ -158,7 +165,7 @@ async function publishToTelegram(chatId: string, text: string, media: LoadedMedi
     const group = media.map((m, i) => ({
       type: m.kind,
       media: `attach://file${i}`,
-      ...(i === 0 && caption ? { caption } : {}),
+      ...(i === 0 && caption ? { caption, parse_mode: "HTML" } : {}),
       ...videoParams(m),
     }));
     const msgs = await tgUpload<{ message_id: number }[]>(
@@ -169,7 +176,7 @@ async function publishToTelegram(chatId: string, text: string, media: LoadedMedi
     firstId = msgs[0].message_id;
   }
 
-  if (!captionFits) await tg("sendMessage", { chat_id: chatId, text });
+  if (!captionFits) await tg("sendMessage", { chat_id: chatId, text: html, parse_mode: "HTML" });
   return firstId;
 }
 

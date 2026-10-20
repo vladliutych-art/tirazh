@@ -74,6 +74,7 @@ export function explainTelegramError(err: unknown): string {
     if (err.code === 400 && /too long/i.test(err.message)) return "Текст слишком длинный для Telegram (максимум 4096 символов).";
     if (err.code === 413 || /too big|too large/i.test(err.message)) return "Файл слишком большой для Telegram (максимум 50 МБ).";
     if (/wrong file|failed to get http url|IMAGE_PROCESS_FAILED|PHOTO_INVALID/i.test(err.message)) return "Telegram не смог обработать файл. Попробуйте другой формат.";
+    if (/can't parse entities/i.test(err.message)) return "Telegram не понял форматирование: проверьте, что все ** и [ссылки](…) закрыты.";
     if (err.code === 429) return "Telegram просит подождать: слишком много запросов. Попробуйте позже.";
     return `Telegram: ${err.message}`;
   }

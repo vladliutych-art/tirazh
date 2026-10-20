@@ -25,7 +25,7 @@ async function EditPost({ params }: Pick<PageProps<"/app/posts/[id]">, "params">
     supabase.auth.getClaims(),
     supabase
       .from("posts")
-      .select("id, text, media, status, scheduled_at, post_targets(account_id)")
+      .select("id, text, texts, media, status, scheduled_at, post_targets(account_id)")
       .eq("id", id)
       .in("status", ["draft", "scheduled"])
       .maybeSingle(),
@@ -42,6 +42,7 @@ async function EditPost({ params }: Pick<PageProps<"/app/posts/[id]">, "params">
   const editable: EditablePost = {
     id: post.id,
     text: post.text,
+    texts: (post.texts ?? {}) as EditablePost["texts"],
     scheduledAt: post.scheduled_at,
     accountIds: post.post_targets.map((t) => t.account_id),
     media: media.map((item, i) => ({
