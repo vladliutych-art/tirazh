@@ -163,6 +163,7 @@ async function PostsContent() {
                     </form>
                   )}
                 </div>
+                {post.status === "publishing" && <div className="flow-bar mt-3" aria-hidden />}
                 {post.media?.length > 0 && <p className="mt-2 text-xs text-muted">{mediaSummary(post.media)}</p>}
                 {post.text && <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm">{post.text}</p>}
                 <ul className="mt-3 space-y-1 text-xs">

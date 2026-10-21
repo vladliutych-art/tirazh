@@ -190,6 +190,7 @@ export function Composer({
       {hasErrors && <p className="text-sm text-danger">Уберите файлы с ошибкой, чтобы продолжить.</p>}
       {state?.error && <p className="text-sm text-danger">{state.error}</p>}
       {state?.ok && <SuccessNote kind={state.ok} historyOnPage={historyOnPage} />}
+      {pending && <div className="flow-bar" aria-hidden />}
 
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" name="intent" value={scheduled ? "schedule" : "publish"} disabled={blocked} className="btn-primary">

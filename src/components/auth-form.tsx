@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import type { AuthState } from "@/app/auth/actions";
+import { Logo } from "@/components/logo";
 
 type Props = {
   mode: "login" | "signup";
@@ -16,9 +17,10 @@ export function AuthForm({ mode, action, initialError, next }: Props) {
   const isLogin = mode === "login";
 
   return (
-    <div className="mx-auto w-full max-w-sm">
-      <Link href="/" className="text-2xl font-bold tracking-tight">Тираж</Link>
-      <h1 className="mt-8 text-xl font-semibold">{isLogin ? "Вход" : "Регистрация"}</h1>
+    <div className="auth-glow relative mx-auto w-full max-w-sm">
+      <Link href="/" className="flex items-center gap-2 text-2xl font-extrabold tracking-tight"><Logo />Тираж</Link>
+      <div className="card mt-6 p-6">
+      <h1 className="text-xl font-semibold">{isLogin ? "Вход" : "Регистрация"}</h1>
       <p className="mt-1 text-sm text-muted">
         {isLogin ? "Публикуйте во все соцсети из одного окна." : "Бесплатно. Карта не нужна."}
       </p>
@@ -50,7 +52,8 @@ export function AuthForm({ mode, action, initialError, next }: Props) {
         </form>
       )}
 
-      <p className="mt-6 text-sm text-muted">
+      </div>
+      <p className="mt-6 text-center text-sm text-muted">
         {isLogin ? (
           <>Нет аккаунта? <Link href={next ? `/signup?next=${encodeURIComponent(next)}` : "/signup"} className="link">Зарегистрируйтесь</Link></>
         ) : (
