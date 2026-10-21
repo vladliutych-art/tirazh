@@ -8,6 +8,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 export type NetworkId = "telegram" | "instagram" | "threads" | "vk" | "youtube";
 export type Network = { id: NetworkId; name: string; color: string; path: string; x: number; z: number; w: number; d: number; h: number };
@@ -160,11 +161,13 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const small = container.clientWidth < 640;
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.5 : 2));
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+  const pixelRatio = Math.min(window.devicePixelRatio, small ? 1.25 : 1.5);
+  renderer.setPixelRatio(pixelRatio);
   renderer.setClearColor(BG, 1);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false; // город неподвижен — тень считаем один раз
   // Без тональной компрессии: неон остаётся насыщенным, белые стены держим светом ниже 1.
   renderer.toneMapping = THREE.NoToneMapping;
   container.appendChild(renderer.domElement);
@@ -200,11 +203,13 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
   const darkGlass = new THREE.MeshStandardMaterial({ color: 0x9aa3ab, roughness: 0.2, metalness: 0.35 });
   const groove = new THREE.MeshStandardMaterial({ color: 0xdedbd2, roughness: 1 });
   const pavement = new THREE.MeshStandardMaterial({ color: 0xe8e6e0, roughness: 1 });
+  const litWindow = glowMaterial("#ffd2a8", 1.2);
 
   // Земля
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), new THREE.MeshStandardMaterial({ color: 0xedebe5, roughness: 1 }));
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
+  ground.userData.dynamic = true;
   world.add(ground);
 
   const disposables: { dispose(): void }[] = [];
@@ -229,7 +234,7 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
       const y = y0 + 0.45 + i * 0.55;
       if (y > y0 + h - 0.25) break;
       const lit = random() < 0.08;
-      const mat = lit ? glowMaterial("#ffd2a8", 1.2) : glass;
+      const mat = lit ? litWindow : glass;
       const strip = mesh(box(w * 0.78, 0.2, 0.04, 0.02), mat, 0, y, d / 2 + 0.005, g);
       strip.castShadow = false;
       const strip2 = mesh(box(0.04, 0.2, d * 0.78, 0.02), mat, w / 2 + 0.005, y, 0, g);
@@ -306,12 +311,15 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
     new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, transmission: 0, transparent: true, opacity: 0.22, clearcoat: 1 }),
   );
   dome.position.y = 3.7;
+  dome.userData.dynamic = true;
   hub.add(dome);
   const coreMat = glowMaterial(ORANGE, 6);
   const core = mesh(new THREE.SphereGeometry(0.55, 32, 16), coreMat, 0, 4.25, 0, hub);
   core.castShadow = false;
+  core.userData.dynamic = true;
   const halo = new THREE.Mesh(new THREE.SphereGeometry(0.95, 32, 16), glowMaterial(ORANGE, 1.4, 0.25));
   halo.position.y = 4.25;
+  halo.userData.dynamic = true;
   hub.add(halo);
 
   // Карточка поста над «Тиражом»
@@ -359,10 +367,12 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
     world.add(g);
     const coreMatC = glowMaterial(ORANGE, 3.6);
     const coreTube = new THREE.Mesh(new THREE.TubeGeometry(path, tubular, 0.05, 8, false), coreMatC);
+    coreTube.userData.dynamic = true;
     world.add(coreTube);
     const glowMatC = glowMaterial(ORANGE, 1.0, 0.22);
     glowMatC.blending = THREE.AdditiveBlending;
     const glowTube = new THREE.Mesh(new THREE.TubeGeometry(path, tubular, 0.16, 8, false), glowMatC);
+    glowTube.userData.dynamic = true;
     world.add(glowTube);
     disposables.push(grooveGeo, coreTube.geometry, glowTube.geometry);
 
@@ -372,6 +382,7 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
     b.position.set(net.x, 0, net.z);
     world.add(b);
     const hit = mesh(box(net.w, net.h, net.d, 0.1), white, 0, net.h / 2, 0, b);
+    hit.userData.dynamic = true; // нужен для наведения мышью
     windows(b, net.w, net.d, net.h, 0, random);
     mesh(box(net.w * 0.82, 0.25, net.d * 0.82, 0.08), whiteShade, 0, net.h + 0.12, 0, b);
     // Плитка с логотипом на крыше
@@ -380,17 +391,19 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
     const top = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
     const logo = new THREE.Mesh(box(1.5, 0.22, 1.5, 0.1), [side, side, top, side, side, side]);
     logo.position.set(0, net.h + 0.65, 0);
-    logo.castShadow = true;
+    logo.userData.dynamic = true;
     b.add(logo);
     // Портал на грани, куда входит кабель
     const dir = net.z > 0 ? -1 : 1;
     const portalMat = glowMaterial(ORANGE, 4.5);
     const portal = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 1.05), portalMat);
+    portal.userData.dynamic = true;
     portal.position.set(0, 0.55, (dir * net.d) / 2 + dir * 0.012);
     if (dir < 0) portal.rotation.y = Math.PI;
     b.add(portal);
     const spillMat = new THREE.MeshBasicMaterial({ map: spill, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
     const spillMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), spillMat);
+    spillMesh.userData.dynamic = true;
     spillMesh.rotation.x = -Math.PI / 2;
     spillMesh.position.set(0, 0.02, (dir * net.d) / 2 + dir * 0.9);
     b.add(spillMesh);
@@ -404,31 +417,35 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
     cables.push({ net, path, length, coreMat: coreMatC, glowMat: glowMatC, portalMat, spillMat, logo, check, hit, flash: 0, arrivedAt: -1, hover: 0 });
   }
 
-  // --- импульсы-кометы ---
-  type Pulse = { cable: Cable; t: number; speed: number; big: boolean; parts: THREE.Mesh[]; alive: boolean };
+  // --- импульсы-кометы: один InstancedMesh на все, без создания объектов на лету ---
+  type Pulse = { cable: Cable; t: number; speed: number; big: boolean; alive: boolean };
   const pulses: Pulse[] = [];
-  const pulseGeo = new THREE.SphereGeometry(1, 12, 8);
-  disposables.push(pulseGeo);
   const TAIL = 9;
+  const MAX_PULSES = 48;
+  const pulseGeo = new THREE.SphereGeometry(1, 10, 6);
+  disposables.push(pulseGeo);
+  const pulseMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  const pulseMesh = new THREE.InstancedMesh(pulseGeo, pulseMat, MAX_PULSES * TAIL);
+  pulseMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  pulseMesh.frustumCulled = false;
+  pulseMesh.userData.dynamic = true;
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+  const headColor = hdr("#fff1e6", 1);
+  for (let i = 0; i < MAX_PULSES * TAIL; i++) {
+    pulseMesh.setMatrixAt(i, hidden);
+    pulseMesh.setColorAt(i, ORANGE);
+  }
+  world.add(pulseMesh);
   function spawnPulse(cable: Cable, big: boolean, t = 0) {
-    const parts: THREE.Mesh[] = [];
-    for (let i = 0; i < TAIL; i++) {
-      const fade = 1 - i / TAIL;
-      const m = new THREE.Mesh(pulseGeo, glowMaterial(i === 0 ? "#fff1e6" : ORANGE, (big ? 9 : 4) * fade * fade, 1));
-      const r = (big ? 0.16 : 0.09) * (0.45 + 0.55 * fade);
-      m.scale.setScalar(r);
-      world.add(m);
-      parts.push(m);
-    }
-    pulses.push({ cable, t, speed: big ? SPEED : 5 + Math.random() * 3, big, parts, alive: true });
+    const alive = pulses.filter((p) => p.alive).length;
+    if (alive >= MAX_PULSES) return;
+    pulses.push({ cable, t, speed: big ? SPEED : 5 + Math.random() * 3, big, alive: true });
   }
-  function killPulse(p: Pulse) {
-    p.alive = false;
-    p.parts.forEach((m) => {
-      world.remove(m);
-      (m.material as THREE.Material).dispose();
-    });
-  }
+  const tmpPos = new THREE.Vector3();
+  const tmpQ = new THREE.Quaternion();
+  const tmpS = new THREE.Vector3();
+  const tmpM = new THREE.Matrix4();
+  const tmpC = new THREE.Color();
 
   // --- город вокруг ---
   const random = rng(1337);
@@ -472,8 +489,38 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
     }
   }
 
+  // --- склейка неподвижного города: сотни деталей → несколько объектов по материалам ---
+  world.updateMatrixWorld(true);
+  const groups = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const statics: THREE.Mesh[] = [];
+  world.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || o.userData.dynamic || Array.isArray(o.material) || o instanceof THREE.InstancedMesh) return;
+    let geo = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    if (geo.index) geo = geo.toNonIndexed();
+    for (const name of Object.keys(geo.attributes)) if (!["position", "normal", "uv"].includes(name)) geo.deleteAttribute(name);
+    const list = groups.get(o.material as THREE.Material) ?? [];
+    list.push(geo);
+    groups.set(o.material as THREE.Material, list);
+    statics.push(o);
+  });
+  statics.forEach((m) => m.parent?.remove(m));
+  for (const [mat, list] of groups) {
+    const merged = mergeGeometries(list, false);
+    list.forEach((g) => g.dispose());
+    if (!merged) continue;
+    disposables.push(merged);
+    const m = new THREE.Mesh(merged, mat);
+    const transparent = (mat as THREE.Material).transparent;
+    m.castShadow = !transparent;
+    m.receiveShadow = !transparent;
+    world.add(m);
+  }
+  renderer.shadowMap.needsUpdate = true;
+
   // --- постобработка: свечение ---
-  const composer = new EffectComposer(renderer);
+  const renderTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: small ? 0 : 4 });
+  const composer = new EffectComposer(renderer, renderTarget);
+  composer.setPixelRatio(pixelRatio);
   composer.addPass(new RenderPass(scene, camera));
   // Порог выше яркости освещённых белых стен: светятся только «неоновые» детали.
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.45, 1.0);
@@ -496,7 +543,8 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
     composer.setSize(w, h);
-    bloom.resolution.set(w, h);
+    // свечение размытое по природе — считаем его в половинном разрешении
+    bloom.setSize(Math.round((w * pixelRatio) / 2), Math.round((h * pixelRatio) / 2));
   }
   const ro = new ResizeObserver(resize);
   ro.observe(container);
@@ -555,8 +603,10 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
 
     // параллакс: мир чуть поворачивается за мышью, камера плавно смещается
     mouse.lerp(target, 0.05);
-    world.rotation.y = mouse.x * 0.08;
-    camera.position.set(camBase.x - mouse.y * 1.5, camBase.y + mouse.y * 1.2, camBase.z + mouse.y * 1.5);
+    const a = mouse.x * 0.08;
+    const cx = camBase.x * Math.cos(a) - camBase.z * Math.sin(a);
+    const cz = camBase.x * Math.sin(a) + camBase.z * Math.cos(a);
+    camera.position.set(cx - mouse.y * 1.5, camBase.y + mouse.y * 1.2, cz + mouse.y * 1.5);
     camera.lookAt(0, mouse.y * 0.4, 0);
 
     // ядро «Тиража» заряжается перед запуском
@@ -598,21 +648,31 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
         } else {
           p.cable.flash = Math.max(p.cable.flash, 0.35);
         }
-        killPulse(p);
-        continue;
+        p.alive = false;
       }
-      p.parts.forEach((m, i) => {
-        const tt = p.t - i * (p.big ? 0.012 : 0.009);
-        if (tt < 0) {
-          m.visible = false;
-          return;
-        }
-        m.visible = true;
-        const pos = p.cable.path.getPointAt(Math.min(1, tt));
-        m.position.set(pos.x, 0.1, pos.z);
-      });
     }
     for (let i = pulses.length - 1; i >= 0; i--) if (!pulses[i].alive) pulses.splice(i, 1);
+    // раскладываем живые импульсы по экземплярам: голова + затухающий хвост
+    let slot = 0;
+    for (const p of pulses) {
+      for (let i = 0; i < TAIL; i++, slot++) {
+        const tt = p.t - i * (p.big ? 0.012 : 0.009);
+        if (tt < 0) {
+          pulseMesh.setMatrixAt(slot, hidden);
+          continue;
+        }
+        const fade = 1 - i / TAIL;
+        p.cable.path.getPointAt(Math.min(1, tt), tmpPos);
+        tmpPos.y = 0.1;
+        tmpS.setScalar((p.big ? 0.16 : 0.09) * (0.45 + 0.55 * fade));
+        pulseMesh.setMatrixAt(slot, tmpM.compose(tmpPos, tmpQ, tmpS));
+        tmpC.copy(i === 0 ? headColor : ORANGE).multiplyScalar((p.big ? 9 : 4) * fade * fade);
+        pulseMesh.setColorAt(slot, tmpC);
+      }
+    }
+    for (; slot < MAX_PULSES * TAIL; slot++) pulseMesh.setMatrixAt(slot, hidden);
+    pulseMesh.instanceMatrix.needsUpdate = true;
+    if (pulseMesh.instanceColor) pulseMesh.instanceColor.needsUpdate = true;
 
     // кабели, порталы, галочки
     for (const c of cables) {
@@ -668,7 +728,7 @@ export function createCityScene(container: HTMLElement, networks: Network[], eve
       io.disconnect();
       container.removeEventListener("pointermove", onMove);
       container.removeEventListener("pointerleave", onLeave);
-      pulses.forEach(killPulse);
+      pulseMat.dispose();
       disposables.forEach((d) => d.dispose());
       composer.dispose();
       renderer.dispose();
