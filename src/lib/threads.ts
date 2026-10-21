@@ -140,3 +140,17 @@ export function explainThreadsError(err: unknown): string {
   }
   return "Не удалось связаться с Threads.";
 }
+
+// Статистика публикации Threads. null — пост удалён или недоступен.
+export async function threadsPostStats(threadId: string, token: string) {
+  try {
+    const res = await th<{ data: { name: string; values: { value: number }[] }[] }>(`/${threadId}/insights`, token, {
+      metric: "views,likes,replies,reposts,quotes,shares",
+    });
+    const v = (name: string) => res.data.find((m) => m.name === name)?.values[0]?.value ?? 0;
+    return { views: v("views"), reactions: v("likes"), comments: v("replies"), forwards: v("reposts") + v("quotes") + v("shares") };
+  } catch (err) {
+    if (err instanceof ThreadsError && err.code === 100) return null;
+    throw err;
+  }
+}

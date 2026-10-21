@@ -184,3 +184,18 @@ export function explainInstagramError(err: unknown): string {
   }
   return "Не удалось связаться с Instagram.";
 }
+
+// Статистика публикации: просмотры, лайки, комментарии, репосты (+ сохранения как «пересылки»).
+// null — пост удалён или недоступен.
+export async function instagramPostStats(mediaId: string, token: string) {
+  try {
+    const res = await ig<{ data: { name: string; values: { value: number }[] }[] }>(`/${mediaId}/insights`, token, {
+      metric: "views,likes,comments,shares,saved",
+    });
+    const v = (name: string) => res.data.find((m) => m.name === name)?.values[0]?.value ?? 0;
+    return { views: v("views"), reactions: v("likes"), comments: v("comments"), forwards: v("shares") + v("saved") };
+  } catch (err) {
+    if (err instanceof IgError && err.code === 100) return null;
+    throw err;
+  }
+}

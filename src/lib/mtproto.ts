@@ -40,16 +40,49 @@ export function getMtprotoClient() {
   return clientPromise;
 }
 
+const CALL_TIMEOUT_MS = 30_000;
+
+// После сна компьютера или обрыва сети MTProto-соединение может «зависнуть» навсегда.
+// Ограничиваем каждый вызов по времени и при зависании пересоздаём клиента.
+async function withTimeout<T>(work: (client: TelegramClient) => Promise<T>): Promise<T> {
+  const client = await Promise.race([
+    getMtprotoClient(),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("Telegram: нет соединения")), CALL_TIMEOUT_MS)),
+  ]).catch((err) => {
+    resetClient();
+    throw err;
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work(client),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Telegram не ответил вовремя")), CALL_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (err) {
+    resetClient();
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function resetClient() {
+  const old = clientPromise;
+  clientPromise = null;
+  old?.then((c) => c.destroy()).catch(() => {});
+}
+
 export type MessageStats = { views: number; reactions: number; forwards: number; comments: number };
 
 // Статистика сообщений канала по их id (до 100 за запрос).
 export async function channelMessageStats(chatId: string, ids: number[]): Promise<Map<number, MessageStats>> {
-  const client = await getMtprotoClient();
-  const channel = await client.getEntity(BigInt(chatId) as never);
+  const channel = await withTimeout((client) => client.getEntity(BigInt(chatId) as never));
   const out = new Map<number, MessageStats>();
   for (let i = 0; i < ids.length; i += 100) {
-    const res = (await client.invoke(
-      new Api.channels.GetMessages({ channel, id: ids.slice(i, i + 100).map((id) => new Api.InputMessageID({ id })) }),
+    const res = (await withTimeout((client) =>
+      client.invoke(new Api.channels.GetMessages({ channel, id: ids.slice(i, i + 100).map((id) => new Api.InputMessageID({ id })) })),
     )) as Api.messages.ChannelMessages;
     for (const m of res.messages) {
       if (!(m instanceof Api.Message)) continue;

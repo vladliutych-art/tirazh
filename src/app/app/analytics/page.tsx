@@ -88,7 +88,7 @@ async function AnalyticsContent({ searchParams }: Pick<PageProps<"/app/analytics
       </div>
       <AnalyticsView posts={posts} />
       <p className="text-xs text-muted">
-        Telegram: просмотры, реакции, пересылки и комментарии за последние 30 дней. VK пока не отдаёт статистику по ключу сообщества — посты VK здесь не учитываются.
+        Telegram: просмотры, реакции, пересылки, комментарии. Instagram: просмотры, лайки, комментарии, репосты и сохранения. Threads: просмотры, лайки, ответы, репосты и цитаты. Статистика собирается за последние 30 дней; VK по ключу сообщества её не отдаёт.
       </p>
     </div>
   );

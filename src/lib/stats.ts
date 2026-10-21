@@ -1,5 +1,7 @@
 import "server-only";
+import { freshToken, instagramPostStats } from "@/lib/instagram";
 import { channelMessageStats, type MessageStats } from "@/lib/mtproto";
+import { freshThreadsToken, threadsPostStats } from "@/lib/threads";
 import { getAccountToken } from "@/lib/secrets";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { vk } from "@/lib/vk";
@@ -14,7 +16,17 @@ type Target = {
   social_accounts: { platform: string; external_id: string } | null;
 };
 
-export async function collectStats() {
+// Не запускаем новый сбор, пока не закончился предыдущий.
+let running: Promise<{ updated: number; errors: string[] }> | null = null;
+
+export function collectStats() {
+  running ??= collectStatsNow().finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function collectStatsNow() {
   const db = createAdminClient();
   const since = new Date(Date.now() - WINDOW_DAYS * 86_400_000).toISOString();
   const { data } = await db
@@ -33,18 +45,29 @@ export async function collectStats() {
   const errors: string[] = [];
   const now = new Date().toISOString();
 
-  for (const targets of byAccount.values()) {
+  for (const [accountId, targets] of byAccount) {
     const account = targets[0].social_accounts;
     if (!account) continue;
     try {
-      // VK: ключ сообщества не даёт читать стену (wall.getById — ошибка 27), статистику не собираем.
-      // vkPostStats пригодится, когда появится вход через VK ID с правами пользователя.
-      if (account.platform !== "telegram") continue;
-      const stats = await channelMessageStats(account.external_id, targets.map((t) => Number(t.external_post_id)));
-      for (const t of targets) {
-        const s = stats.get(Number(t.external_post_id));
-        if (s) rows.push({ target_id: t.id, ...s, fetched_at: now });
+      if (account.platform === "telegram") {
+        const stats = await channelMessageStats(account.external_id, targets.map((t) => Number(t.external_post_id)));
+        for (const t of targets) {
+          const s = stats.get(Number(t.external_post_id));
+          if (s) rows.push({ target_id: t.id, ...s, fetched_at: now });
+        }
+      } else if (account.platform === "instagram" || account.platform === "threads") {
+        // Instagram и Threads: метрики запрашиваются по каждой публикации отдельно.
+        const saved = await getAccountToken(accountId);
+        if (!saved) continue;
+        const isIg = account.platform === "instagram";
+        const token = isIg ? await freshToken(accountId, saved) : await freshThreadsToken(accountId, saved);
+        for (const t of targets) {
+          const s = isIg ? await instagramPostStats(t.external_post_id!, token) : await threadsPostStats(t.external_post_id!, token);
+          if (s) rows.push({ target_id: t.id, ...s, fetched_at: now });
+        }
       }
+      // VK: ключ сообщества не даёт читать стену (ошибка 27) — статистику не собираем.
+      // vkPostStats пригодится, когда появится вход через VK ID с правами пользователя.
     } catch (err) {
       errors.push(`${account.platform} ${account.external_id}: ${err instanceof Error ? err.message : String(err)}`);
     }
