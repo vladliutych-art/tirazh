@@ -14,7 +14,11 @@ const LINKS = [
 
 // Меню кабинета: активный раздел подсвечен неоновой чертой снизу.
 export function NavLinks() {
-  const path = usePathname();
+  return <NavLinksView path={usePathname()} />;
+}
+
+// Без подсветки (path="") — заглушка, пока адрес страницы ещё неизвестен.
+export function NavLinksView({ path }: { path: string }) {
   const isActive = (href: string) => (href === "/app" ? path === "/app" || path.startsWith("/app/posts") : path.startsWith(href));
   return (
     <nav className="no-scrollbar flex gap-1 overflow-x-auto pb-1.5 text-sm font-medium">

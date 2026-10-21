@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { logout } from "@/app/auth/actions";
 import { Logo } from "@/components/logo";
-import { NavLinks } from "@/components/nav-links";
+import { NavLinks, NavLinksView } from "@/components/nav-links";
 import { ProjectSwitcher } from "@/components/project-switcher";
 import { SubmitButton } from "@/components/submit-button";
 import { getProjects } from "@/lib/projects";
@@ -31,7 +31,9 @@ export default function AppLayout({ children }: LayoutProps<"/app">) {
           </div>
         </div>
         <div className="mx-auto w-full max-w-6xl px-2 pt-1">
-          <NavLinks />
+          <Suspense fallback={<NavLinksView path="" />}>
+            <NavLinks />
+          </Suspense>
         </div>
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
