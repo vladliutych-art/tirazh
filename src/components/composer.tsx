@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { deleteUnpublished, savePost, type ComposeState } from "@/app/app/actions";
+import { AccountPicker } from "@/components/account-picker";
 import { MediaPicker, type PickedMedia } from "@/components/media-picker";
 import { RichTextarea } from "@/components/rich-textarea";
 import { visibleLength, type Platform, type PostTexts } from "@/lib/formatting";
@@ -43,6 +44,7 @@ export function Composer({
   const [text, setText] = useState(post?.text ?? "");
   const [texts, setTexts] = useState<PostTexts>(post?.texts ?? {});
   const [media, setMedia] = useState<PickedMedia[]>(post?.media ?? initialMedia);
+  const [selected, setSelected] = useState(() => new Set(post ? post.accountIds : accounts.map((a) => a.id)));
   const startAt = post?.scheduledAt ?? initialScheduledAt ?? null;
   // В проекте с согласованием «сейчас» можно только для уже одобренного поста.
   const needsApproval = project.approval_required && post?.approval !== "approved";
@@ -79,7 +81,6 @@ export function Composer({
   }
   // datetime-local даёт местное время без пояса — переводим в UTC здесь, в браузере.
   const scheduledIso = scheduled && when ? new Date(when).toISOString() : "";
-  const selected = new Set(post ? post.accountIds : accounts.map((a) => a.id));
   const blocked = pending || uploading || hasErrors;
 
   function toggleSchedule(on: boolean) {
@@ -126,13 +127,7 @@ export function Composer({
       <MediaPicker userId={userId} value={media} onChange={setMedia} />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        {accounts.map((a) => (
-          <label key={a.id} className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="accounts" value={a.id} defaultChecked={selected.has(a.id)} className="accent-[var(--accent)]" />
-            {a.title}
-            <span className="text-xs text-muted">{PLATFORM_NAMES[a.platform as Platform] ?? a.platform}</span>
-          </label>
-        ))}
+        <AccountPicker accounts={accounts} value={selected} onChange={setSelected} />
         <span className={`ml-auto text-xs ${length > TEXT_LIMIT ? "text-danger" : "text-muted"}`}>
           {length} / {limit}
         </span>
