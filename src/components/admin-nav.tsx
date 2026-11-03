@@ -1,0 +1,38 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+const LINKS = [
+  { href: "/admin", label: "Сводка" },
+  { href: "/admin/users", label: "Пользователи" },
+  { href: "/admin/errors", label: "Ошибки публикаций" },
+];
+
+// Меню админки — в том же стиле, что и меню кабинета.
+export function AdminNav() {
+  const path = usePathname();
+  return (
+    <nav className="no-scrollbar flex gap-1 overflow-x-auto pb-1.5 text-sm font-medium">
+      {LINKS.map((l) => {
+        const active = l.href === "/admin" ? path === "/admin" : path.startsWith(l.href);
+        return (
+          <Link
+            key={l.href}
+            href={l.href}
+            aria-current={active ? "page" : undefined}
+            className={`relative whitespace-nowrap rounded-lg px-3 py-2 transition ${active ? "text-foreground" : "text-muted hover:bg-white/60 hover:text-foreground"}`}
+          >
+            {l.label}
+            {active && (
+              <span
+                className="absolute inset-x-3 bottom-0 h-[3px] rounded-full"
+                style={{ background: "linear-gradient(90deg, var(--accent), var(--accent-2))", boxShadow: "0 0 10px rgba(255,90,31,0.9)" }}
+              />
+            )}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}

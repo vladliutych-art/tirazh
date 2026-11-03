@@ -6,6 +6,7 @@ import { Logo } from "@/components/logo";
 import { NavLinks, NavLinksView } from "@/components/nav-links";
 import { ProjectSwitcher } from "@/components/project-switcher";
 import { SubmitButton } from "@/components/submit-button";
+import { isAdminEmail } from "@/lib/admin";
 import { getProjects } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 
@@ -46,9 +47,11 @@ async function UserMenu() {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   if (!data?.claims) redirect("/login");
+  const email = data.claims.email as string | undefined;
   return (
     <>
-      <span className="hidden text-muted sm:inline">{data.claims.email as string | undefined}</span>
+      <span className="hidden text-muted sm:inline">{email}</span>
+      {isAdminEmail(email) && <Link href="/admin" className="font-medium text-accent hover:text-foreground">Админка</Link>}
       <Link href="/app/plan" className="text-muted hover:text-foreground">Тариф</Link>
       <form action={logout}>
         <SubmitButton pendingText="Выходим…" className="text-muted hover:text-foreground">Выйти</SubmitButton>
