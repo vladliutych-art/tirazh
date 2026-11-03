@@ -5,6 +5,8 @@ import { Logo } from "@/components/logo";
 import { requireAdmin } from "@/lib/admin";
 
 export const metadata = { title: "Админка — Тираж", robots: { index: false } };
+// Шапка зависит от проверки админа — мгновенную навигацию здесь не проверяем.
+export const instant = false;
 
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
   return (
