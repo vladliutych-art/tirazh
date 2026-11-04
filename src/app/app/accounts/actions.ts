@@ -71,6 +71,7 @@ export async function connectVk(_prev: VkConnectState, formData: FormData): Prom
         title: group.name,
         username: group.screen_name ?? null,
         is_active: true,
+        inactive_reason: null,
       },
       { onConflict: "user_id,platform,external_id" },
     )
@@ -127,6 +128,7 @@ export async function connectInstagram(_prev: TokenConnectState, formData: FormD
         title: `@${profile.username}`,
         username: profile.username,
         is_active: true,
+        inactive_reason: null,
       },
       { onConflict: "user_id,platform,external_id" },
     )
@@ -168,6 +170,7 @@ export async function connectThreads(_prev: TokenConnectState, formData: FormDat
         title: `@${profile.username}`,
         username: profile.username,
         is_active: true,
+        inactive_reason: null,
       },
       { onConflict: "user_id,platform,external_id" },
     )

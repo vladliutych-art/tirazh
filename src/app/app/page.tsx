@@ -10,6 +10,8 @@ import { createClient } from "@/lib/supabase/server";
 import { deleteUnpublished, retryPost } from "./actions";
 
 export const metadata = { title: "Публикации — Тираж" };
+// Публикация с видео в Instagram может идти минутами — даём серверным действиям страницы до 5 минут.
+export const maxDuration = 300;
 
 type PostRow = {
   id: string;
@@ -45,11 +47,37 @@ export default function PostsPage() {
         <p className="mt-1 text-sm text-muted">Напишите пост один раз — он уйдёт во все отмеченные аккаунты.</p>
       </div>
       <Suspense>
+        <ReconnectNotice />
+      </Suspense>
+      <Suspense>
         <Onboarding />
       </Suspense>
       <Suspense fallback={<p className="text-sm text-muted">Загрузка…</p>}>
         <PostsContent />
       </Suspense>
+    </div>
+  );
+}
+
+// Аккаунты, которые отвалились (например, истёк доступ Instagram/Threads): посты туда не уйдут.
+async function ReconnectNotice() {
+  const supabase = await createClient();
+  const project = await getCurrentProject();
+  const { data } = await supabase
+    .from("social_accounts")
+    .select("id, title, platform")
+    .eq("project_id", project.id)
+    .eq("is_active", false)
+    .eq("inactive_reason", "token");
+  if (!data?.length) return null;
+  const names: Record<string, string> = { instagram: "Instagram", threads: "Threads" };
+  return (
+    <div className="card border-danger/40 p-4 text-sm">
+      <p className="font-medium text-danger">Нужно переподключить: {data.map((a) => `${names[a.platform] ?? a.platform} ${a.title}`).join(", ")}</p>
+      <p className="mt-1 text-muted">
+        Доступ истёк, поэтому посты туда сейчас не уходят.{" "}
+        <Link href="/app/accounts" className="link">Подключить заново</Link>
+      </p>
     </div>
   );
 }

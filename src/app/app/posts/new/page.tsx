@@ -5,6 +5,8 @@ import { getCurrentProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Новый пост — Тираж" };
+// Публикация с видео в Instagram может идти минутами — даём серверным действиям страницы до 5 минут.
+export const maxDuration = 300;
 
 // Новый пост с заранее выбранной датой (из календаря: /app/posts/new?at=ISO).
 export default function NewPostPage({ searchParams }: PageProps<"/app/posts/new">) {

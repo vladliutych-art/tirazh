@@ -32,7 +32,7 @@ async function AccountsContent() {
   const [{ data: accounts }, { data: link }] = await Promise.all([
     supabase
       .from("social_accounts")
-      .select("id, platform, title, username, is_active")
+      .select("id, platform, title, username, is_active, inactive_reason")
       .eq("project_id", current.id)
       .order("created_at", { ascending: true }),
     supabase.from("telegram_links").select("tg_username").maybeSingle(),
@@ -49,7 +49,13 @@ async function AccountsContent() {
                 <p className="text-sm text-muted">
                   {platformNames[a.platform] ?? a.platform}
                   {a.username ? ` · @${a.username}` : ""}
-                  {!a.is_active && <span className="text-danger"> · нет доступа, проверьте права бота</span>}
+                  {!a.is_active && (
+                    <span className="font-medium text-danger">
+                      {a.inactive_reason === "token"
+                        ? " · доступ истёк: вставьте новый токен ниже, чтобы подключить заново"
+                        : " · нет доступа, проверьте права бота"}
+                    </span>
+                  )}
                 </p>
               </div>
               {current.role === "owner" && projects.filter((x) => x.role === "owner").length > 1 && <MoveAccount accountId={a.id} projects={projects.filter((x) => x.role === "owner")} currentId={current.id} />}

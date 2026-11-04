@@ -8,6 +8,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Редактирование — Тираж" };
+// Публикация с видео в Instagram может идти минутами — даём серверным действиям страницы до 5 минут.
+export const maxDuration = 300;
 
 export default function EditPostPage({ params }: PageProps<"/app/posts/[id]">) {
   return (

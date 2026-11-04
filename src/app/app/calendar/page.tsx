@@ -4,6 +4,8 @@ import { canEdit, getCurrentProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Календарь — Тираж" };
+// Публикация с видео в Instagram может идти минутами — даём серверным действиям страницы до 5 минут.
+export const maxDuration = 300;
 
 type Row = {
   id: string;

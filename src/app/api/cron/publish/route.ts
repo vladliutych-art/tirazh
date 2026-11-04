@@ -1,7 +1,13 @@
 import { bannedUserIds } from "@/lib/admin";
-import { publishPost } from "@/lib/publish";
+import { publishPost, settlePostStatus } from "@/lib/publish";
 import { isCronRequest } from "@/lib/secret";
 import { createAdminClient } from "@/lib/supabase/admin";
+
+// Видео в Instagram обрабатывается минутами — даём публикации до 5 минут.
+export const maxDuration = 300;
+
+// Пост «публикуется» дольше этого — значит, публикация прервалась (сбой, перезапуск сервера).
+const STUCK_AFTER_MS = 10 * 60_000;
 
 // Публикует запланированные посты, время которых наступило.
 // Вызывается по расписанию: локально — scripts/telegram-dev.mjs, на сервере — pg_cron.
@@ -11,6 +17,7 @@ export async function POST(request: Request) {
   }
 
   const db = createAdminClient();
+  await recoverStuck(db);
   // Один запрос и «забирает» посты, и меняет статус: двойной публикации не будет.
   const { data: due, error } = await db
     .from("posts")
@@ -41,4 +48,22 @@ export async function POST(request: Request) {
     }
   }
   return Response.json({ published: results });
+}
+
+// Прерванные публикации: недошедшие соцсети помечаем ошибкой, чтобы появилась кнопка «Повторить».
+async function recoverStuck(db: ReturnType<typeof createAdminClient>) {
+  const before = new Date(Date.now() - STUCK_AFTER_MS).toISOString();
+  const { data: stuck } = await db
+    .from("posts")
+    .select("id")
+    .eq("status", "publishing")
+    .or(`publish_started_at.lt.${before},and(publish_started_at.is.null,updated_at.lt.${before})`);
+  for (const post of stuck ?? []) {
+    await db
+      .from("post_targets")
+      .update({ status: "failed", error: "Публикация прервалась — нажмите «Повторить»." })
+      .eq("post_id", post.id)
+      .eq("status", "pending");
+    await settlePostStatus(post.id);
+  }
 }
