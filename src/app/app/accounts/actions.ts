@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/components/action-form";
+import { isConfirmed, NOT_CONFIRMED } from "@/lib/confirm";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, getUserId } from "@/lib/supabase/server";
 import { getCurrentProject } from "@/lib/projects";
@@ -31,6 +32,7 @@ export async function connectTelegram() {
 }
 
 export async function removeAccount(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  if (!isConfirmed(formData)) return { error: NOT_CONFIRMED };
   const id = String(formData.get("id") ?? "");
   const supabase = await createClient();
   // RLS не даст удалить чужой аккаунт.

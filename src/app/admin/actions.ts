@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { isAdminEmail, requireAdmin } from "@/lib/admin";
+import { isConfirmed } from "@/lib/confirm";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 // Бан через Supabase Auth: войти нельзя, данные остаются. ~100 лет = «пока не разблокируют».
@@ -9,6 +10,7 @@ const FOREVER = "876000h";
 
 export async function setBlocked(formData: FormData) {
   const me = await requireAdmin();
+  if (!isConfirmed(formData)) return;
   const id = String(formData.get("user") ?? "");
   const block = formData.get("block") === "1";
   if (!id || id === me.userId) return;

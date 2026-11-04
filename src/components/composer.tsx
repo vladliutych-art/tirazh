@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { deleteUnpublished, savePost, type ComposeState } from "@/app/app/actions";
 import { AccountPicker } from "@/components/account-picker";
 import { MediaPicker, type PickedMedia } from "@/components/media-picker";
 import { RichTextarea } from "@/components/rich-textarea";
+import { useHydrated } from "@/components/submit-button";
 import { visibleLength, type Platform, type PostTexts } from "@/lib/formatting";
 import { CAPTION_LIMIT, TEXT_LIMIT } from "@/lib/media";
 
@@ -42,6 +43,9 @@ export function Composer({
   historyOnPage?: boolean;
 }) {
   const [text, setText] = useState(post?.text ?? "");
+  // Кнопку «Удалить» включаем только после загрузки скриптов, иначе вопрос «Удалить?» не появится.
+  const hydrated = useHydrated();
+  const deleteConfirmed = useRef<HTMLInputElement>(null);
   const [texts, setTexts] = useState<PostTexts>(post?.texts ?? {});
   const [media, setMedia] = useState<PickedMedia[]>(post?.media ?? initialMedia);
   const [selected, setSelected] = useState(() => new Set(post ? post.accountIds : accounts.map((a) => a.id)));
@@ -204,18 +208,23 @@ export function Composer({
         </button>
         {post && <Link href="/app" className="text-sm text-muted hover:text-foreground">Отмена</Link>}
         {post && (
-          <button
-            type="submit"
-            formAction={deleteUnpublished}
-            name="from"
-            value="editor"
-            className="ml-auto text-sm text-muted hover:text-danger"
-            onClick={(e) => {
-              if (!confirm("Удалить этот пост? Файлы тоже удалятся.")) e.preventDefault();
-            }}
-          >
-            Удалить
-          </button>
+          <>
+            <input ref={deleteConfirmed} type="hidden" name="confirmed" defaultValue="" />
+            <button
+              type="submit"
+              formAction={deleteUnpublished}
+              name="from"
+              value="editor"
+              disabled={!hydrated}
+              className="ml-auto text-sm text-muted hover:text-danger"
+              onClick={(e) => {
+                if (!confirm("Удалить этот пост? Файлы тоже удалятся.")) e.preventDefault();
+                else if (deleteConfirmed.current) deleteConfirmed.current.value = "1";
+              }}
+            >
+              Удалить
+            </button>
+          </>
         )}
       </div>
     </form>

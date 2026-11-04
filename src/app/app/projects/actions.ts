@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/components/action-form";
+import { isConfirmed, NOT_CONFIRMED } from "@/lib/confirm";
 import { MEDIA_BUCKET } from "@/lib/media";
 import { getProjects, getRole, PROJECT_COOKIE, type Role } from "@/lib/projects";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -85,6 +86,7 @@ export async function regenerateReviewLink(id: string): Promise<string | null> {
 }
 
 export async function deleteProject(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  if (!isConfirmed(formData)) return { error: NOT_CONFIRMED };
   const id = String(formData.get("id") ?? "");
   const { projects } = await getProjects();
   if (projects.find((p) => p.id === id)?.role !== "owner") return { error: "Удалить проект может только владелец." };
@@ -147,6 +149,7 @@ export async function changeRole(formData: FormData) {
 }
 
 export async function removeMember(formData: FormData) {
+  if (!isConfirmed(formData)) return;
   const projectId = String(formData.get("project_id") ?? "");
   const memberId = String(formData.get("user_id") ?? "");
   if (!(await isOwner(projectId))) return;
@@ -155,6 +158,7 @@ export async function removeMember(formData: FormData) {
 }
 
 export async function leaveProject(formData: FormData) {
+  if (!isConfirmed(formData)) return;
   const projectId = String(formData.get("project_id") ?? "");
   const userId = await getUserId();
   if (!userId) return;

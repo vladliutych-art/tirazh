@@ -6,6 +6,7 @@ import { parseTexts, visibleLength } from "@/lib/formatting";
 import { MEDIA_BUCKET, parseMedia, TEXT_LIMIT } from "@/lib/media";
 import { publishPost } from "@/lib/publish";
 import type { ActionState } from "@/components/action-form";
+import { isConfirmed } from "@/lib/confirm";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, getUserId } from "@/lib/supabase/server";
 
@@ -169,6 +170,8 @@ export async function publishScheduledNow(_prev: ActionState, formData: FormData
 
 // Удаляет черновик или отменяет запланированный пост вместе с его файлами.
 export async function deleteUnpublished(formData: FormData) {
+  // Из редактора удаляют с подтверждением (в списках «Удалить»/«Отменить» — без него).
+  if (formData.get("from") === "editor" && !isConfirmed(formData)) return;
   const postId = String(formData.get("id") ?? "");
   const supabase = await createClient();
   const { data: post } = await supabase
@@ -185,6 +188,7 @@ export async function deleteUnpublished(formData: FormData) {
 
 // Убирает уже опубликованный пост из истории «Тиража» (в соцсетях он остаётся) вместе с его файлами.
 export async function deleteFromHistory(formData: FormData) {
+  if (!isConfirmed(formData)) return;
   const postId = String(formData.get("id") ?? "");
   const supabase = await createClient();
   // RLS: удалить может только тот, кто вправе править посты проекта.
