@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { LocalTime } from "@/components/local-time";
+import { toPlainText } from "@/lib/formatting";
 import { listAllUsers, requireAdmin } from "@/lib/admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -53,7 +54,7 @@ async function Errors() {
             <span className="font-medium">{emails.get(p.user_id) ?? "удалённый пользователь"}</span>
             <span className="text-muted"><LocalTime iso={p.scheduled_at ?? p.created_at} /></span>
           </div>
-          <p className="line-clamp-2 text-sm text-muted">{p.text || "(без текста)"}</p>
+          <p className="line-clamp-2 text-sm text-muted">{toPlainText(p.text) || "(без текста)"}</p>
           <ul className="space-y-1 text-sm">
             {p.post_targets.filter((t) => t.status === "failed").map((t, i) => (
               <li key={i}>

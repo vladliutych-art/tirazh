@@ -1,6 +1,7 @@
 import { isCronRequest } from "@/lib/secret";
 import { collectStats } from "@/lib/stats";
 import { cleanupStorage } from "@/lib/storage-cleanup";
+import { checkMetaAccess } from "@/lib/meta-check";
 import { refreshExpiringTokens } from "@/lib/token-refresh";
 
 // Обновление статистики постов. Вызывается по расписанию: локально — scripts/telegram-dev.mjs.
@@ -10,6 +11,8 @@ export async function POST(request: Request) {
   }
   // Заодно продлеваем токены Instagram/Threads, которым больше 30 дней.
   const tokens = await refreshExpiringTokens();
+  // Раз в час — не блокирует ли Meta доступ к Instagram/Threads (для предупреждений на сайте).
+  await checkMetaAccess();
   if (tokens.revoked.length) console.error("tokens revoked", tokens.revoked);
   // И чистим хранилище от старых и брошенных файлов.
   const cleanup = await cleanupStorage();

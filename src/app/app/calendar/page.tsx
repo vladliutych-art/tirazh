@@ -1,3 +1,4 @@
+import { toPlainText } from "@/lib/formatting";
 import { Suspense } from "react";
 import { CalendarView, type CalendarPost } from "@/components/calendar-view";
 import { canEdit, getCurrentProject } from "@/lib/projects";
@@ -38,6 +39,8 @@ async function CalendarContent({ searchParams }: Pick<PageProps<"/app/calendar">
   const project = await getCurrentProject();
   const sp = await searchParams;
   const view = sp.view === "week" ? "week" : "month";
+  // Без явного выбора вид решает браузер: на телефоне — неделя списком.
+  const viewChosen = sp.view === "week" || sp.view === "month";
   const anchor = typeof sp.d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) ? sp.d : new Date().toISOString().slice(0, 10);
 
   // Берём с запасом ±45 дней: точная разбивка по местным дням — в браузере.
@@ -60,14 +63,14 @@ async function CalendarContent({ searchParams }: Pick<PageProps<"/app/calendar">
 
   const posts: CalendarPost[] = [...(scheduled ?? []), ...(published ?? [])].map((p) => ({
     id: p.id,
-    text: p.text,
+    text: toPlainText(p.text),
     status: p.status === "scheduled" && p.approval_status && p.approval_status !== "approved" ? `approval_${p.approval_status}` : p.status,
     at: p.status === "scheduled" ? p.scheduled_at! : firstPublished(p) ?? p.scheduled_at ?? p.created_at,
     platforms: [...new Set(p.post_targets.map((t) => t.social_accounts?.platform).filter((x): x is string => !!x))],
     hasMedia: (p.media ?? []).length > 0,
   }));
 
-  return <CalendarView posts={posts} view={view} anchor={anchor} editable={canEdit(project.role)} />;
+  return <CalendarView posts={posts} view={view} viewChosen={viewChosen} anchor={anchor} editable={canEdit(project.role)} />;
 }
 
 function firstPublished(p: Row) {

@@ -29,14 +29,30 @@ const statusStyle: Record<string, string> = {
 };
 
 // Календарь в часовом поясе пользователя: группировка по местным дням идёт в браузере.
-export function CalendarView({ posts, view, anchor, editable }: { posts: CalendarPost[]; view: View; anchor: string; editable: boolean }) {
+export function CalendarView({
+  posts,
+  view: requestedView,
+  viewChosen,
+  anchor,
+  editable,
+}: {
+  posts: CalendarPost[];
+  view: View;
+  /** false — пользователь вид не выбирал: на телефоне показываем неделю. */
+  viewChosen: boolean;
+  anchor: string;
+  editable: boolean;
+}) {
   const router = useRouter();
   const [pendingMove, startMove] = useTransition();
   const [dragId, setDragId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [openDay, setOpenDay] = useState<string | null>(null);
   // Дни зависят от часового пояса браузера, поэтому рисуем календарь только на клиенте.
   const mounted = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  const narrow = useSyncExternalStore(subscribeNarrow, isNarrow, () => false);
   if (!mounted) return <div className="card h-96 animate-pulse" />;
+  const view: View = viewChosen ? requestedView : narrow ? "week" : requestedView;
 
   const anchorDate = parseDay(anchor);
   const days = view === "month" ? monthGrid(anchorDate) : weekDays(anchorDate);
@@ -96,6 +112,19 @@ export function CalendarView({ posts, view, anchor, editable }: { posts: Calenda
       {error && <p className="text-sm text-danger">{error}</p>}
       {pendingMove && <p className="text-sm text-muted">Переносим…</p>}
 
+      {narrow && view === "week" ? (
+        <WeekList days={days} byDay={byDay} todayKey={todayKey} editable={editable} />
+      ) : narrow ? (
+        <CompactMonth
+          days={days}
+          byDay={byDay}
+          todayKey={todayKey}
+          anchorMonth={anchorDate.getMonth()}
+          openDay={openDay}
+          onOpen={setOpenDay}
+          editable={editable}
+        />
+      ) : (
       <div className="overflow-x-auto">
         <div className="grid min-w-[720px] grid-cols-7 overflow-hidden rounded-xl border border-border bg-border gap-px">
           {WEEKDAYS.map((d) => (
@@ -140,7 +169,8 @@ export function CalendarView({ posts, view, anchor, editable }: { posts: Calenda
           })}
         </div>
       </div>
-      {editable && <p className="text-xs text-muted">Запланированный пост можно перетащить на другой день — время сохранится. «+» в дне — новый пост на эту дату.</p>}
+      )}
+      {editable && !narrow && <p className="text-xs text-muted">Запланированный пост можно перетащить на другой день — время сохранится. «+» в дне — новый пост на эту дату.</p>}
     </div>
   );
 }
@@ -170,6 +200,136 @@ function PostChip({ post, editable: canEditPosts, expanded, onDragStart, onDragE
     </Link>
   ) : (
     <div className={className}>{body}</div>
+  );
+}
+
+// --- телефон: неделя списком и компактный месяц ---
+
+const NARROW = "(max-width: 639px)";
+function subscribeNarrow(onChange: () => void) {
+  const mq = window.matchMedia(NARROW);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+}
+function isNarrow() {
+  return window.matchMedia(NARROW).matches;
+}
+
+const dayTitle = new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "numeric", month: "short" });
+
+function NewPostLink({ day }: { day: Date }) {
+  return (
+    <Link
+      href={`/app/posts/new?at=${encodeURIComponent(atTen(day).toISOString())}`}
+      className="rounded-lg border border-border px-2.5 py-0.5 text-sm text-muted hover:text-accent"
+      aria-label={`Новый пост на ${fmtShort(day)}`}
+    >
+      +
+    </Link>
+  );
+}
+
+function DayPosts({ list, editable }: { list: CalendarPost[]; editable: boolean }) {
+  if (!list.length) return <p className="text-xs text-muted">Постов нет</p>;
+  return list.map((p) => <PostChip key={p.id} post={p} editable={editable} expanded onDragStart={() => {}} onDragEnd={() => {}} />);
+}
+
+function WeekList({ days, byDay, todayKey, editable }: { days: Date[]; byDay: Map<string, CalendarPost[]>; todayKey: string; editable: boolean }) {
+  return (
+    <ul className="card divide-y divide-border">
+      {days.map((day) => {
+        const key = dayKey(day);
+        return (
+          <li key={key} className="space-y-2 p-3">
+            <div className="flex items-center gap-2">
+              <span className={`text-sm font-semibold ${key === todayKey ? "text-accent" : ""}`} suppressHydrationWarning>
+                {dayTitle.format(day)}
+                {key === todayKey && " · сегодня"}
+              </span>
+              <span className="ml-auto" />
+              {editable && key >= todayKey && <NewPostLink day={day} />}
+            </div>
+            <DayPosts list={byDay.get(key) ?? []} editable={editable} />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+const dotColor: Record<string, string> = {
+  scheduled: "bg-accent",
+  published: "bg-success",
+  partial: "bg-accent",
+  failed: "bg-danger",
+  approval_pending: "bg-accent/50",
+  approval_changes: "bg-danger/60",
+};
+
+function CompactMonth({
+  days,
+  byDay,
+  todayKey,
+  anchorMonth,
+  openDay,
+  onOpen,
+  editable,
+}: {
+  days: Date[];
+  byDay: Map<string, CalendarPost[]>;
+  todayKey: string;
+  anchorMonth: number;
+  openDay: string | null;
+  onOpen: (key: string | null) => void;
+  editable: boolean;
+}) {
+  const open = openDay ? days.find((d) => dayKey(d) === openDay) : undefined;
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border border-border bg-border">
+        {WEEKDAYS.map((d) => (
+          <div key={d} className="bg-surface py-1 text-center text-[11px] font-medium text-muted">{d}</div>
+        ))}
+        {days.map((day) => {
+          const key = dayKey(day);
+          const list = byDay.get(key) ?? [];
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onOpen(openDay === key ? null : key)}
+              aria-pressed={openDay === key}
+              aria-label={`${fmtShort(day)}: постов ${list.length}`}
+              className={`flex h-14 flex-col items-center gap-1 pt-1.5 ${openDay === key ? "bg-accent-soft" : "bg-surface"} ${day.getMonth() !== anchorMonth ? "opacity-40" : ""}`}
+            >
+              <span
+                className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium ${key === todayKey ? "bg-accent text-white" : ""}`}
+                suppressHydrationWarning
+              >
+                {day.getDate()}
+              </span>
+              <span className="flex gap-0.5">
+                {list.slice(0, 3).map((p) => (
+                  <span key={p.id} className={`h-1.5 w-1.5 rounded-full ${dotColor[p.status] ?? "bg-muted"}`} />
+                ))}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {open && openDay ? (
+        <div className="card space-y-2 p-3">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold" suppressHydrationWarning>{dayTitle.format(open)}</span>
+            <span className="ml-auto" />
+            {editable && openDay >= todayKey && <NewPostLink day={open} />}
+          </div>
+          <DayPosts list={byDay.get(openDay) ?? []} editable={editable} />
+        </div>
+      ) : (
+        <p className="text-xs text-muted">Нажмите на день, чтобы увидеть его посты.</p>
+      )}
+    </div>
   );
 }
 

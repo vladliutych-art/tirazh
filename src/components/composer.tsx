@@ -10,7 +10,7 @@ import { useHydrated } from "@/components/submit-button";
 import { visibleLength, type Platform, type PostTexts } from "@/lib/formatting";
 import { CAPTION_LIMIT, TEXT_LIMIT } from "@/lib/media";
 
-type Account = { id: string; title: string; platform: string };
+type Account = { id: string; title: string; platform: string; meta_blocked_at?: string | null };
 
 // Существующий черновик или запланированный пост, открытый на редактирование.
 export type EditablePost = {
@@ -136,6 +136,13 @@ export function Composer({
           {length} / {limit}
         </span>
       </div>
+      {accounts.some((a) => a.meta_blocked_at && selected.has(a.id)) && (
+        <p className="rounded-lg bg-accent-soft px-3 py-2 text-xs">
+          Meta сейчас блокирует доступ к{" "}
+          {accounts.filter((a) => a.meta_blocked_at && selected.has(a.id)).map((a) => `${PLATFORM_NAMES[a.platform as Platform] ?? a.platform} ${a.title}`).join(", ")}
+          {" "}— туда пост не уйдёт, в остальные соцсети уйдёт как обычно.
+        </p>
+      )}
       {media.length === 0 && accounts.some((a) => a.platform === "instagram") && (
         <p className="text-xs text-muted">В Instagram публикуются только посты с фото или видео — без них пост туда не уйдёт.</p>
       )}

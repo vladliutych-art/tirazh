@@ -9,6 +9,7 @@ export type PostTexts = Partial<Record<Platform, string>>;
 // *курсив* — в том числе внутри слова (так ставит кнопка «К»), но не вплотную к цифрам: 2*3*4 не трогаем.
 const ITALIC = /(^|[^*\p{N}])\*([^*\s\p{N}](?:[^*\n]*?[^*\s\p{N}])?)\*(?![*\p{N}])/gu;
 const LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
+const BOLD = /\*\*([^*\n](?:[^\n]*?[^*\n])?)\*\*/g;
 
 function escapeHtml(s: string) {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -23,7 +24,7 @@ export function toTelegramHtml(text: string): string {
   });
   s = s
     .replace(LINK, (_, label, url) => `<a href="${url.replace(/"/g, "&quot;")}">${label}</a>`)
-    .replace(/\*\*([^*\n](?:[^\n]*?[^*\n])?)\*\*/g, "<b>$1</b>")
+    .replace(BOLD, "<b>$1</b>")
     .replace(ITALIC, "$1<i>$2</i>")
     .replace(/~~([^~\n]+?)~~/g, "<s>$1</s>")
     .replace(/\|\|([^|\n]+?)\|\|/g, '<span class="tg-spoiler">$1</span>');
@@ -31,13 +32,24 @@ export function toTelegramHtml(text: string): string {
 }
 
 export function toPlainText(text: string): string {
-  return text
-    .replace(LINK, (_, label, url) => (label === url ? url : `${label} (${url})`))
-    .replace(/\*\*([^*\n]+?)\*\*/g, "$1")
-    .replace(ITALIC, "$1$2")
-    .replace(/~~([^~\n]+?)~~/g, "$1")
-    .replace(/\|\|([^|\n]+?)\|\|/g, "$1")
-    .replace(/`([^`\n]+)`/g, "$1");
+  let s = text.replace(LINK, (_, label, url) => (label === url ? url : `${label} (${url})`));
+  // Код не трогаем — прячем его заранее.
+  const codes: string[] = [];
+  s = s.replace(/`([^`\n]+)`/g, (_, code) => {
+    codes.push(code);
+    return `\u0000${codes.length - 1}\u0000`;
+  });
+  // Вложенное оформление (**жир *и курсив***) снимаем слоями, пока что-то меняется.
+  for (let i = 0; i < 5; i++) {
+    const before = s;
+    s = s
+      .replace(BOLD, "$1")
+      .replace(ITALIC, "$1$2")
+      .replace(/~~([^~\n]+?)~~/g, "$1")
+      .replace(/\|\|([^|\n]+?)\|\|/g, "$1");
+    if (s === before) break;
+  }
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[Number(i)]);
 }
 
 // Видимая длина в Telegram: лимиты считаются без разметки.

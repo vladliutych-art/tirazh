@@ -2,7 +2,7 @@
 
 import { siInstagram, siTelegram, siThreads, siVk } from "simple-icons";
 
-type Account = { id: string; title: string; platform: string };
+type Account = { id: string; title: string; platform: string; meta_blocked_at?: string | null };
 
 const BRANDS: Record<string, { name: string; hex: string; path: string }> = {
   telegram: { name: "Telegram", hex: siTelegram.hex, path: siTelegram.path },
@@ -38,7 +38,7 @@ export function AccountPicker({
         return (
           <label
             key={a.id}
-            title={brand?.name ?? a.platform}
+            title={a.meta_blocked_at ? `${brand?.name ?? a.platform}: Meta сейчас блокирует доступ` : brand?.name ?? a.platform}
             className={`flex max-w-full cursor-pointer select-none items-center gap-2 rounded-xl border py-1.5 pl-2 pr-3 text-sm font-medium transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent/40 ${
               on ? "border-accent bg-accent-soft text-foreground" : "border-border bg-white/70 text-muted hover:border-foreground/25 hover:text-foreground"
             }`}
@@ -60,6 +60,7 @@ export function AccountPicker({
               </svg>
             )}
             <span className="truncate">{a.title}</span>
+            {a.meta_blocked_at && <span aria-label="Meta блокирует доступ" className="text-accent">⚠</span>}
             <span className="sr-only">({brand?.name ?? a.platform})</span>
           </label>
         );

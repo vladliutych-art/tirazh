@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
+import { PostText } from "@/components/post-text";
+import { toPlainText } from "@/lib/formatting";
 import { Suspense } from "react";
 import { Composer } from "@/components/composer";
 import { Onboarding } from "@/components/onboarding";
@@ -41,7 +43,7 @@ const postStatus: Record<string, { label: string; className: string }> = {
   draft: { label: "Черновик", className: "text-muted" },
 };
 
-export default function PostsPage() {
+export default function PostsPage({ searchParams }: PageProps<"/app">) {
   return (
     <div className="space-y-8">
       <div>
@@ -55,7 +57,7 @@ export default function PostsPage() {
         <Onboarding />
       </Suspense>
       <Suspense fallback={<p className="text-sm text-muted">Загрузка…</p>}>
-        <PostsContent />
+        <PostsContent searchParams={searchParams} />
       </Suspense>
     </div>
   );
@@ -67,24 +69,41 @@ async function ReconnectNotice() {
   const project = await getCurrentProject();
   const { data } = await supabase
     .from("social_accounts")
-    .select("id, title, platform")
+    .select("id, title, platform, is_active, inactive_reason, meta_blocked_at")
     .eq("project_id", project.id)
-    .eq("is_active", false)
-    .eq("inactive_reason", "token");
+    .or("and(is_active.eq.false,inactive_reason.eq.token),and(is_active.eq.true,meta_blocked_at.not.is.null)");
   if (!data?.length) return null;
   const names: Record<string, string> = { instagram: "Instagram", threads: "Threads" };
+  const label = (a: { platform: string; title: string }) => `${names[a.platform] ?? a.platform} ${a.title}`;
+  const expired = data.filter((a) => !a.is_active);
+  const blocked = data.filter((a) => a.is_active);
   return (
-    <div className="card border-danger/40 p-4 text-sm">
-      <p className="font-medium text-danger">Нужно переподключить: {data.map((a) => `${names[a.platform] ?? a.platform} ${a.title}`).join(", ")}</p>
-      <p className="mt-1 text-muted">
-        Доступ истёк, поэтому посты туда сейчас не уходят.{" "}
-        <Link href="/app/accounts" className="link">Подключить заново</Link>
-      </p>
-    </div>
+    <>
+      {expired.length > 0 && (
+        <div className="card border-danger/40 p-4 text-sm">
+          <p className="font-medium text-danger">Нужно переподключить: {expired.map(label).join(", ")}</p>
+          <p className="mt-1 text-muted">
+            Доступ истёк, поэтому посты туда сейчас не уходят.{" "}
+            <Link href="/app/accounts" className="link">Подключить заново</Link>
+          </p>
+        </div>
+      )}
+      {blocked.length > 0 && (
+        <div className="card p-4 text-sm">
+          <p className="font-medium text-accent">Meta сейчас блокирует доступ: {blocked.map(label).join(", ")}</p>
+          <p className="mt-1 text-muted">Посты туда не уйдут, в остальные соцсети — как обычно. Предупреждение исчезнет само, когда Meta снимет блок.</p>
+        </div>
+      )}
+    </>
   );
 }
 
-async function PostsContent() {
+// История показывается порциями: «Показать ещё» добавляет следующие 30.
+const HISTORY_PAGE = 30;
+const HISTORY_MAX = 600;
+
+async function PostsContent({ searchParams }: Pick<PageProps<"/app">, "searchParams">) {
+  const shown = Math.min(Math.max(Number((await searchParams).history) || HISTORY_PAGE, HISTORY_PAGE), HISTORY_MAX);
   const supabase = await createClient();
   const [{ data: claims }, project] = await Promise.all([supabase.auth.getClaims(), getCurrentProject()]);
   const userId = claims?.claims?.sub as string;
@@ -92,7 +111,7 @@ async function PostsContent() {
   const columns =
     "id, text, media, status, created_at, scheduled_at, approval_status, approval_comment, media_removed_at, post_targets(id, status, error, social_accounts(title))";
   const [{ data: accounts }, { data: drafts }, { data: scheduled }, { data: posts }] = await Promise.all([
-    supabase.from("social_accounts").select("id, title, platform").eq("project_id", project.id).eq("is_active", true).order("created_at"),
+    supabase.from("social_accounts").select("id, title, platform, meta_blocked_at").eq("project_id", project.id).eq("is_active", true).order("created_at"),
     supabase
       .from("posts")
       .select(columns)
@@ -113,7 +132,7 @@ async function PostsContent() {
       .eq("project_id", project.id)
       .not("status", "in", "(scheduled,draft)")
       .order("created_at", { ascending: false })
-      .limit(30)
+      .limit(shown)
       .returns<PostRow[]>(),
   ]);
 
@@ -138,7 +157,7 @@ async function PostsContent() {
             {drafts.map((d) => (
               <li key={d.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 p-4">
                 <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 whitespace-pre-line text-sm">{d.text || <span className="text-muted">Без текста</span>}</p>
+                  {d.text ? <PostText text={d.text} className="line-clamp-2 text-sm" /> : <p className="text-sm text-muted">Без текста</p>}
                   <p className="mt-1 text-xs text-muted">
                     {[mediaSummary(d.media ?? []), d.post_targets.map((t) => t.social_accounts?.title).filter(Boolean).join(", ")]
                       .filter(Boolean)
@@ -165,7 +184,7 @@ async function PostsContent() {
             editable={editable}
             posts={scheduled.map((p) => ({
               id: p.id,
-              text: p.text,
+              text: toPlainText(p.text),
               scheduled_at: p.scheduled_at!,
               mediaSummary: mediaSummary(p.media ?? []),
               accounts: p.post_targets.map((t) => t.social_accounts?.title ?? "Удалённый аккаунт"),
@@ -216,7 +235,7 @@ async function PostsContent() {
                     {filesGone && " · файлы удалены через 7 дней после публикации"}
                   </p>
                 )}
-                {post.text && <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm">{post.text}</p>}
+                {post.text && <PostText text={post.text} className="mt-2 line-clamp-3 text-sm" />}
                 <ul className="mt-3 space-y-1 text-xs">
                   {post.post_targets.map((t) => (
                     <li key={t.id} className="flex gap-2">
@@ -233,6 +252,11 @@ async function PostsContent() {
           })
         ) : (
           <p className="text-sm text-muted">Здесь появятся ваши публикации.</p>
+        )}
+        {posts?.length === shown && shown < HISTORY_MAX && (
+          <Link href={`/app?history=${shown + HISTORY_PAGE}`} scroll={false} className="btn-secondary w-full justify-center">
+            Показать ещё
+          </Link>
         )}
       </section>
     </div>

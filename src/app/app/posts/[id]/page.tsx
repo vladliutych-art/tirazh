@@ -33,7 +33,7 @@ async function EditPost({ params }: Pick<PageProps<"/app/posts/[id]">, "params">
       .eq("id", id)
       .in("status", ["draft", "scheduled"])
       .maybeSingle(),
-    supabase.from("social_accounts").select("id, title, platform, project_id").eq("is_active", true).order("created_at"),
+    supabase.from("social_accounts").select("id, title, platform, project_id, meta_blocked_at").eq("is_active", true).order("created_at"),
   ]);
   if (!post) notFound();
   const role = await getRole(post.project_id);

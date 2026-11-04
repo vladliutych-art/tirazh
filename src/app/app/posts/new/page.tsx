@@ -27,7 +27,7 @@ async function NewPost({ searchParams }: Pick<PageProps<"/app/posts/new">, "sear
   const project = await getCurrentProject();
   const [{ data: claims }, { data: accounts }] = await Promise.all([
     supabase.auth.getClaims(),
-    supabase.from("social_accounts").select("id, title, platform").eq("project_id", project.id).eq("is_active", true).order("created_at"),
+    supabase.from("social_accounts").select("id, title, platform, meta_blocked_at").eq("project_id", project.id).eq("is_active", true).order("created_at"),
   ]);
   const scheduledAt = typeof at === "string" && !Number.isNaN(Date.parse(at)) ? at : undefined;
 

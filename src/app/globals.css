@@ -99,6 +99,16 @@ body::before {
   .link {
     @apply font-medium text-accent hover:underline;
   }
+  /* Текст поста с оформлением (см. PostText) */
+  .post-text a {
+    @apply text-accent underline;
+  }
+  .post-text code {
+    @apply rounded bg-foreground/5 px-1 font-mono text-[0.9em];
+  }
+  .post-text .tg-spoiler {
+    @apply rounded bg-foreground/15 px-0.5;
+  }
   /* Неоновая иконка-плитка: тёмный квадрат со светящимся символом */
   .neon-tile {
     @apply flex h-11 w-11 shrink-0 items-center justify-center rounded-xl;

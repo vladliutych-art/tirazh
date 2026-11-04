@@ -34,7 +34,7 @@ async function AccountsContent() {
   const [{ data: accounts }, { data: link }, { data: queued }] = await Promise.all([
     supabase
       .from("social_accounts")
-      .select("id, platform, title, username, is_active, inactive_reason")
+      .select("id, platform, title, username, is_active, inactive_reason, meta_blocked_at")
       .eq("project_id", current.id)
       .order("created_at", { ascending: true }),
     supabase.from("telegram_links").select("tg_username").maybeSingle(),
@@ -71,6 +71,9 @@ async function AccountsContent() {
                 <p className="text-sm text-muted">
                   {platformNames[a.platform] ?? a.platform}
                   {a.username ? ` · @${a.username}` : ""}
+                  {a.is_active && a.meta_blocked_at && (
+                    <span className="font-medium text-accent"> · Meta сейчас блокирует доступ — посты сюда не уйдут. Метка исчезнет сама, когда Meta снимет блок</span>
+                  )}
                   {!a.is_active && (
                     <span className="font-medium text-danger">
                       {a.inactive_reason === "token"
@@ -121,11 +124,11 @@ async function AccountsContent() {
 
       <section className="card p-6">
         <h2 className="font-semibold">VK</h2>
-        <p className="mt-1 text-sm text-muted">Группы и паблики, где вы администратор.</p>
+        <p className="mt-1 text-sm text-muted">Группы и паблики, где вы администратор. По ключу сообщества VK принимает только текст — фото и видео туда не уйдут.</p>
         <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm text-muted">
           <li>Откройте группу → <span className="text-foreground">Управление → Дополнительно → Работа с API</span>.</li>
           <li>
-            «Ключи доступа» → «Создать ключ». Отметьте права: <span className="text-foreground">управление сообществом, фотографии, стена, документы</span>.
+            «Ключи доступа» → «Создать ключ». Отметьте права: <span className="text-foreground">управление сообществом и стена</span>.
           </li>
           <li>Скопируйте ключ и вставьте его ниже. Он хранится в зашифрованном виде и даёт доступ только к этой группе.</li>
         </ol>
