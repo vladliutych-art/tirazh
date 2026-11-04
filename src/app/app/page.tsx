@@ -7,7 +7,7 @@ import { ScheduledList } from "@/components/scheduled-list";
 import { SubmitButton } from "@/components/submit-button";
 import { canEdit, getCurrentProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
-import { deleteUnpublished, retryPost } from "./actions";
+import { deleteFromHistory, deleteUnpublished, retryPost } from "./actions";
 
 export const metadata = { title: "Публикации — Тираж" };
 // Публикация с видео в Instagram может идти минутами — даём серверным действиям страницы до 5 минут.
@@ -22,6 +22,7 @@ type PostRow = {
   scheduled_at: string | null;
   approval_status: "pending" | "approved" | "changes" | null;
   approval_comment: string | null;
+  media_removed_at: string | null;
   post_targets: {
     id: string;
     status: string;
@@ -88,7 +89,7 @@ async function PostsContent() {
   const userId = claims?.claims?.sub as string;
   const editable = canEdit(project.role);
   const columns =
-    "id, text, media, status, created_at, scheduled_at, approval_status, approval_comment, post_targets(id, status, error, social_accounts(title))";
+    "id, text, media, status, created_at, scheduled_at, approval_status, approval_comment, media_removed_at, post_targets(id, status, error, social_accounts(title))";
   const [{ data: accounts }, { data: drafts }, { data: scheduled }, { data: posts }] = await Promise.all([
     supabase.from("social_accounts").select("id, title, platform").eq("project_id", project.id).eq("is_active", true).order("created_at"),
     supabase
@@ -179,20 +180,41 @@ async function PostsContent() {
         {posts?.length ? (
           posts.map((post) => {
             const status = postStatus[post.status] ?? postStatus.draft;
+            // Без файлов повтор ушёл бы одним текстом — такой пост не повторяем.
+            const filesGone = !!post.media_removed_at && post.media?.length > 0;
             return (
               <article key={post.id} className="card p-4">
                 <div className="flex items-center gap-3 text-sm">
                   <span className={`font-medium ${status.className}`}>{status.label}</span>
                   <span className="text-muted"><LocalTime iso={post.scheduled_at ?? post.created_at} /></span>
-                  {editable && (post.status === "failed" || post.status === "partial") && (
-                    <form action={retryPost} className="ml-auto">
-                      <input type="hidden" name="id" value={post.id} />
-                      <SubmitButton pendingText="Повторяем…" className="text-sm font-medium text-accent hover:underline disabled:opacity-60">Повторить</SubmitButton>
-                    </form>
+                  {editable && post.status !== "publishing" && (
+                    <div className="ml-auto flex items-center gap-4">
+                      {(post.status === "failed" || post.status === "partial") && !filesGone && (
+                        <form action={retryPost}>
+                          <input type="hidden" name="id" value={post.id} />
+                          <SubmitButton pendingText="Повторяем…" className="text-sm font-medium text-accent hover:underline disabled:opacity-60">Повторить</SubmitButton>
+                        </form>
+                      )}
+                      <form action={deleteFromHistory}>
+                        <input type="hidden" name="id" value={post.id} />
+                        <SubmitButton
+                          pendingText="Удаляем…"
+                          confirmText="Удалить пост из истории «Тиража»? В соцсетях он останется."
+                          className="text-sm text-muted hover:text-danger disabled:opacity-60"
+                        >
+                          Удалить из истории
+                        </SubmitButton>
+                      </form>
+                    </div>
                   )}
                 </div>
                 {post.status === "publishing" && <div className="flow-bar mt-3" aria-hidden />}
-                {post.media?.length > 0 && <p className="mt-2 text-xs text-muted">{mediaSummary(post.media)}</p>}
+                {post.media?.length > 0 && (
+                  <p className="mt-2 text-xs text-muted">
+                    {mediaSummary(post.media)}
+                    {filesGone && " · файлы удалены через 7 дней после публикации"}
+                  </p>
+                )}
                 {post.text && <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm">{post.text}</p>}
                 <ul className="mt-3 space-y-1 text-xs">
                   {post.post_targets.map((t) => (

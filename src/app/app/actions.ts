@@ -182,6 +182,23 @@ export async function deleteUnpublished(formData: FormData) {
   if (formData.get("from") === "editor") redirect("/app");
 }
 
+// Убирает уже опубликованный пост из истории «Тиража» (в соцсетях он остаётся) вместе с его файлами.
+export async function deleteFromHistory(formData: FormData) {
+  const postId = String(formData.get("id") ?? "");
+  const supabase = await createClient();
+  // RLS: удалить может только тот, кто вправе править посты проекта.
+  const { data: post } = await supabase
+    .from("posts")
+    .delete()
+    .eq("id", postId)
+    .in("status", ["published", "partial", "failed"])
+    .select("media, media_removed_at")
+    .maybeSingle();
+  if (post && !post.media_removed_at) await removeUnusedFiles(post.media as MediaRef[], []);
+  revalidatePath("/app");
+  revalidatePath("/app/analytics");
+}
+
 type MediaRef = { path: string; cover?: string };
 
 function allPaths(list: MediaRef[]) {
