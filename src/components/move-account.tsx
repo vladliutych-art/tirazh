@@ -1,13 +1,15 @@
 "use client";
 
-import { useRef } from "react";
+import { useActionState, useRef } from "react";
 import { moveAccount } from "@/app/app/accounts/actions";
+import type { ActionState } from "@/components/action-form";
 
 // Перенос канала в другой проект: выбор сразу сохраняется.
 export function MoveAccount({ accountId, projects, currentId }: { accountId: string; projects: { id: string; name: string }[]; currentId: string }) {
   const formRef = useRef<HTMLFormElement>(null);
+  const [state, action] = useActionState<ActionState, FormData>(moveAccount, undefined);
   return (
-    <form ref={formRef} action={moveAccount}>
+    <form ref={formRef} action={action} className="flex flex-col items-end gap-1">
       <input type="hidden" name="id" value={accountId} />
       <select
         name="project_id"
@@ -20,6 +22,7 @@ export function MoveAccount({ accountId, projects, currentId }: { accountId: str
           <option key={p.id} value={p.id}>{p.id === currentId ? `Проект: ${p.name}` : `→ ${p.name}`}</option>
         ))}
       </select>
+      {state?.error && <span role="alert" className="max-w-56 text-right text-xs text-danger">{state.error}</span>}
     </form>
   );
 }

@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import type { ActionState } from "@/components/action-form";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, getUserId } from "@/lib/supabase/server";
 import { getCurrentProject } from "@/lib/projects";
@@ -29,12 +30,13 @@ export async function connectTelegram() {
   redirect(`https://t.me/${botUsername()}?start=${code}`);
 }
 
-export async function removeAccount(formData: FormData) {
+export async function removeAccount(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const id = String(formData.get("id") ?? "");
   const supabase = await createClient();
   // RLS не даст удалить чужой аккаунт.
-  await supabase.from("social_accounts").delete().eq("id", id);
-  revalidatePath("/app/accounts");
+  const { data } = await supabase.from("social_accounts").delete().eq("id", id).select("id");
+  if (!data?.length) return { error: "Не удалось отключить: аккаунт уже отключён или у вас нет прав. Обновите страницу." };
+  revalidatePath("/app", "layout");
 }
 
 export type VkConnectState = { error?: string; ok?: string } | undefined;
@@ -85,12 +87,13 @@ export async function connectVk(_prev: VkConnectState, formData: FormData): Prom
 }
 
 // Перенос канала в другой проект.
-export async function moveAccount(formData: FormData) {
+export async function moveAccount(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const id = String(formData.get("id") ?? "");
   const projectId = String(formData.get("project_id") ?? "");
   const supabase = await createClient();
   // RLS проверит, что и канал, и проект — свои.
-  await supabase.from("social_accounts").update({ project_id: projectId }).eq("id", id);
+  const { data } = await supabase.from("social_accounts").update({ project_id: projectId }).eq("id", id).select("id");
+  if (!data?.length) return { error: "Не удалось перенести: переносить можно только в свои проекты. Обновите страницу." };
   revalidatePath("/app", "layout");
 }
 

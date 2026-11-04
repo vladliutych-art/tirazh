@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ActionForm } from "@/components/action-form";
 import { Suspense } from "react";
 import { Composer } from "@/components/composer";
 import { Onboarding } from "@/components/onboarding";
@@ -190,10 +191,10 @@ async function PostsContent() {
                   {editable && post.status !== "publishing" && (
                     <div className="ml-auto flex items-center gap-4">
                       {(post.status === "failed" || post.status === "partial") && !filesGone && (
-                        <form action={retryPost}>
+                        <ActionForm action={retryPost} className="flex flex-wrap items-center justify-end gap-x-2">
                           <input type="hidden" name="id" value={post.id} />
                           <SubmitButton pendingText="Повторяем…" className="text-sm font-medium text-accent hover:underline disabled:opacity-60">Повторить</SubmitButton>
-                        </form>
+                        </ActionForm>
                       )}
                       <form action={deleteFromHistory}>
                         <input type="hidden" name="id" value={post.id} />

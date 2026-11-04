@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { deleteUnpublished, publishScheduledNow } from "@/app/app/actions";
+import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 
 export type ScheduledPost = {
@@ -46,12 +47,12 @@ export function ScheduledList({ posts, editable }: { posts: ScheduledPost[]; edi
                 {editable && <div className="flex gap-3 text-sm">
                   <Link href={`/app/posts/${post.id}`} className="font-medium hover:text-accent">Изменить</Link>
                   {(post.approval === null || post.approval === "approved") && (
-                    <form action={publishScheduledNow}>
+                    <ActionForm action={publishScheduledNow} className="flex max-w-56 flex-wrap">
                       <input type="hidden" name="id" value={post.id} />
                       <SubmitButton pendingText="Публикуем…" className="font-medium text-accent hover:underline disabled:opacity-60">
                         Опубликовать сейчас
                       </SubmitButton>
-                    </form>
+                    </ActionForm>
                   )}
                   <form action={deleteUnpublished}>
                     <input type="hidden" name="id" value={post.id} />

@@ -3,6 +3,7 @@ import { CreateProjectForm } from "@/components/create-project-form";
 import { InviteForm } from "@/components/invite-form";
 import { LocalTime } from "@/components/local-time";
 import { ReviewLink } from "@/components/review-link";
+import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { getProjects, ROLE_NAMES, type Project, type Role } from "@/lib/projects";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -119,11 +120,11 @@ function ProjectCard({
     <section className={`card space-y-5 p-5 ${isCurrent ? "border-accent" : ""}`}>
       <div className="flex flex-wrap items-center gap-3">
         {owner ? (
-          <form action={renameProject} className="flex min-w-0 flex-1 gap-2">
+          <ActionForm action={renameProject} className="flex min-w-0 flex-1 flex-wrap gap-2">
             <input type="hidden" name="id" value={p.id} />
             <input name="name" defaultValue={p.name} maxLength={80} aria-label="Название проекта" className="input max-w-sm font-semibold" />
             <SubmitButton pendingText="…" className="btn-secondary">Переименовать</SubmitButton>
-          </form>
+          </ActionForm>
         ) : (
           <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">{p.name}</h2>
         )}
@@ -135,13 +136,13 @@ function ProjectCard({
       {/* Согласование */}
       <div className="space-y-3 border-t border-border pt-4">
         {owner ? (
-          <form action={setApproval} className="flex flex-wrap items-center gap-3">
+          <ActionForm action={setApproval} className="flex flex-wrap items-center gap-3">
             <input type="hidden" name="id" value={p.id} />
             <input type="hidden" name="on" value={p.approval_required ? "0" : "1"} />
             <span className="text-sm font-medium">Согласование с клиентом:</span>
             <span className={`text-sm ${p.approval_required ? "text-success" : "text-muted"}`}>{p.approval_required ? "включено" : "выключено"}</span>
             <SubmitButton pendingText="…" className="btn-secondary">{p.approval_required ? "Выключить" : "Включить"}</SubmitButton>
-          </form>
+          </ActionForm>
         ) : (
           <p className="text-sm">
             <span className="font-medium">Согласование с клиентом:</span>{" "}
@@ -227,7 +228,7 @@ function ProjectCard({
       </div>
 
       {owner && canDelete && (
-        <form action={deleteProject} className="border-t border-border pt-4">
+        <ActionForm action={deleteProject} className="flex flex-wrap gap-2 border-t border-border pt-4">
           <input type="hidden" name="id" value={p.id} />
           <SubmitButton
             pendingText="Удаляем…"
@@ -236,7 +237,7 @@ function ProjectCard({
           >
             Удалить проект вместе с его каналами и постами
           </SubmitButton>
-        </form>
+        </ActionForm>
       )}
     </section>
   );

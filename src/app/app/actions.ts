@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { parseTexts, visibleLength } from "@/lib/formatting";
 import { MEDIA_BUCKET, parseMedia, TEXT_LIMIT } from "@/lib/media";
 import { publishPost } from "@/lib/publish";
+import type { ActionState } from "@/components/action-form";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, getUserId } from "@/lib/supabase/server";
 
@@ -134,7 +135,7 @@ export async function savePost(_prev: ComposeState, formData: FormData): Promise
   };
 }
 
-export async function retryPost(formData: FormData) {
+export async function retryPost(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const postId = String(formData.get("id") ?? "");
   const supabase = await createClient();
   // Повторить может только тот, кто вправе править пост (RLS на update), — до публикации секретным ключом.
@@ -144,13 +145,13 @@ export async function retryPost(formData: FormData) {
     .eq("id", postId)
     .in("status", ["failed", "partial"])
     .select("id");
-  if (!claimed?.length) return;
+  if (!claimed?.length) return { error: "Пост уже публикуется или удалён — обновите страницу." };
   await publishPost(postId);
   revalidatePath("/app");
 }
 
 // «Опубликовать сейчас» для запланированного поста.
-export async function publishScheduledNow(formData: FormData) {
+export async function publishScheduledNow(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const postId = String(formData.get("id") ?? "");
   const supabase = await createClient();
   // Забираем пост из очереди, только если он ещё запланирован (и он наш — RLS).
@@ -161,7 +162,7 @@ export async function publishScheduledNow(formData: FormData) {
     .eq("status", "scheduled")
     .or("approval_status.is.null,approval_status.eq.approved")
     .select("id");
-  if (!claimed?.length) return;
+  if (!claimed?.length) return { error: "Не вышло: пост ждёт одобрения клиента или уже опубликован. Обновите страницу." };
   await publishPost(postId);
   revalidatePath("/app");
 }

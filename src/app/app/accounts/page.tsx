@@ -1,8 +1,10 @@
 import { Suspense } from "react";
+import { ActionForm } from "@/components/action-form";
 import { SubmitButton } from "@/components/submit-button";
 import { TokenConnectForm } from "@/components/token-connect-form";
 import { VkConnectForm } from "@/components/vk-connect-form";
 import { MoveAccount } from "@/components/move-account";
+import { toPlainText } from "@/lib/formatting";
 import { getProjects } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
 import { botUsername } from "@/lib/telegram";
@@ -29,14 +31,34 @@ export default function AccountsPage() {
 async function AccountsContent() {
   const supabase = await createClient();
   const { current, projects } = await getProjects();
-  const [{ data: accounts }, { data: link }] = await Promise.all([
+  const [{ data: accounts }, { data: link }, { data: queued }] = await Promise.all([
     supabase
       .from("social_accounts")
       .select("id, platform, title, username, is_active, inactive_reason")
       .eq("project_id", current.id)
       .order("created_at", { ascending: true }),
     supabase.from("telegram_links").select("tg_username").maybeSingle(),
+    // Запланированные посты по аккаунтам — чтобы предупредить перед отключением.
+    supabase
+      .from("post_targets")
+      .select("account_id, posts!inner(text, scheduled_at, status, project_id)")
+      .eq("posts.status", "scheduled")
+      .eq("posts.project_id", current.id)
+      .returns<{ account_id: string; posts: { text: string; scheduled_at: string } }[]>(),
   ]);
+
+  // «Отключить @канал?» — а если у него есть запланированные посты, перечисляем их.
+  function disconnectQuestion(accountId: string, title: string) {
+    const posts = (queued ?? []).filter((q) => q.account_id === accountId).map((q) => q.posts);
+    if (!posts.length) return `Отключить ${title}?`;
+    const when = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Minsk" });
+    const list = posts
+      .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))
+      .slice(0, 5)
+      .map((p) => `• «${toPlainText(p.text).replace(/\s+/g, " ").slice(0, 40) || "без текста"}» — ${when.format(new Date(p.scheduled_at))}`);
+    if (posts.length > 5) list.push(`• и ещё ${posts.length - 5}`);
+    return `У ${title} запланированных постов: ${posts.length}. Они уйдут без этого аккаунта:\n${list.join("\n")}\n\nОтключить?`;
+  }
 
   return (
     <div className="space-y-8">
@@ -59,10 +81,16 @@ async function AccountsContent() {
                 </p>
               </div>
               {current.role === "owner" && projects.filter((x) => x.role === "owner").length > 1 && <MoveAccount accountId={a.id} projects={projects.filter((x) => x.role === "owner")} currentId={current.id} />}
-              {current.role === "owner" && <form action={removeAccount}>
+              {current.role === "owner" && <ActionForm action={removeAccount} className="flex max-w-56 flex-wrap justify-end">
                 <input type="hidden" name="id" value={a.id} />
-                <SubmitButton pendingText="Отключаем…" className="text-sm text-muted hover:text-danger disabled:opacity-60">Отключить</SubmitButton>
-              </form>}
+                <SubmitButton
+                  pendingText="Отключаем…"
+                  confirmText={disconnectQuestion(a.id, a.title)}
+                  className="text-sm text-muted hover:text-danger disabled:opacity-60"
+                >
+                  Отключить
+                </SubmitButton>
+              </ActionForm>}
             </div>
           ))
         ) : (

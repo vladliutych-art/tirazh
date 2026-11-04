@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import type { ActionState } from "@/components/action-form";
 import { MEDIA_BUCKET } from "@/lib/media";
 import { getProjects, getRole, PROJECT_COOKIE, type Role } from "@/lib/projects";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -42,19 +43,20 @@ export async function createProject(_prev: ProjectFormState, formData: FormData)
 }
 
 // Переименование и согласование — только владелец (RLS на update это и проверяет).
-export async function renameProject(formData: FormData) {
+export async function renameProject(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const id = String(formData.get("id") ?? "");
   const name = String(formData.get("name") ?? "").trim().slice(0, 80);
-  if (!name) return;
+  if (!name) return { error: "Введите название проекта." };
   const supabase = await createClient();
-  await supabase.from("projects").update({ name }).eq("id", id);
+  const { data } = await supabase.from("projects").update({ name }).eq("id", id).select("id");
+  if (!data?.length) return { error: "Переименовать проект может только владелец." };
   revalidatePath("/app", "layout");
 }
 
-export async function setApproval(formData: FormData) {
+export async function setApproval(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const id = String(formData.get("id") ?? "");
   const on = formData.get("on") === "1";
-  if (!(await isOwner(id))) return;
+  if (!(await isOwner(id))) return { error: "Менять согласование может только владелец проекта." };
   const supabase = await createClient();
   await supabase.from("projects").update({ approval_required: on }).eq("id", id);
   if (!on) {
@@ -82,11 +84,13 @@ export async function regenerateReviewLink(id: string): Promise<string | null> {
   return `${process.env.NEXT_PUBLIC_SITE_URL}/review/${token}`;
 }
 
-export async function deleteProject(formData: FormData) {
+export async function deleteProject(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const id = String(formData.get("id") ?? "");
   const { projects } = await getProjects();
-  if (projects.find((p) => p.id === id)?.role !== "owner") return;
-  if (projects.filter((p) => p.role === "owner").length <= 1) return; // последний свой проект не удаляем
+  if (projects.find((p) => p.id === id)?.role !== "owner") return { error: "Удалить проект может только владелец." };
+  if (projects.filter((p) => p.role === "owner").length <= 1) {
+    return { error: "Нельзя удалить единственный свой проект — сначала создайте другой." };
+  }
 
   // Посты удалятся каскадом, а их файлы в хранилище (у разных участников) — нет.
   const db = createAdminClient();
