@@ -2,11 +2,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AnalyticsView, type StatPost } from "@/components/analytics-view";
 import { LocalTime } from "@/components/local-time";
-import { SubmitButton } from "@/components/submit-button";
+import { RefreshStatsButton } from "@/components/refresh-stats-button";
 import { toPlainText } from "@/lib/formatting";
 import { getCurrentProject } from "@/lib/projects";
 import { createClient } from "@/lib/supabase/server";
-import { refreshStats } from "./actions";
 
 export const metadata = { title: "Аналитика — Тираж" };
 
@@ -82,9 +81,7 @@ async function AnalyticsContent({ searchParams }: Pick<PageProps<"/app/analytics
         <span className="text-xs text-muted">
           {updatedAt ? <>Обновлено <LocalTime iso={updatedAt} options={{ day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }} /></> : "Ещё не обновлялось"}
         </span>
-        <form action={refreshStats} className="ml-auto">
-          <SubmitButton pendingText="Обновляем…" className="btn-secondary">Обновить сейчас</SubmitButton>
-        </form>
+        <RefreshStatsButton />
       </div>
       <AnalyticsView posts={posts} />
       <p className="text-xs text-muted">

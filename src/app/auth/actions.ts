@@ -29,9 +29,22 @@ export async function login(_prev: AuthState, formData: FormData): Promise<AuthS
   redirect(nextPath(formData));
 }
 
+// Одинаковый ответ для новой и уже занятой почты — чтобы по форме нельзя было проверять чужие адреса.
+const SIGNUP_SENT =
+  "Проверьте почту: мы отправили ссылку для подтверждения. Если письма нет — возможно, вы уже зарегистрированы: попробуйте войти.";
+
+// Похоже на бота: заполнено скрытое поле-ловушка или форму отправили быстрее чем за 2 секунды.
+function looksLikeBot(formData: FormData) {
+  if (String(formData.get("website") ?? "")) return true;
+  const started = Number(formData.get("started"));
+  return !started || Date.now() - started < 2000;
+}
+
 export async function signup(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const { email, password } = readCredentials(formData);
   if (password.length < 8) return { error: "Пароль должен быть не короче 8 символов." };
+  // Боту отвечаем как обычно, но аккаунт не создаём.
+  if (looksLikeBot(formData)) return { message: SIGNUP_SENT };
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
@@ -40,13 +53,13 @@ export async function signup(_prev: AuthState, formData: FormData): Promise<Auth
     options: { emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL}/auth/confirm?next=${encodeURIComponent(nextPath(formData))}` },
   });
   if (error) {
-    if (error.code === "user_already_exists") return { error: "Этот email уже зарегистрирован. Войдите." };
+    if (error.code === "user_already_exists") return { message: SIGNUP_SENT };
     if (error.code === "over_email_send_rate_limit") return { error: "Слишком много писем. Попробуйте через час." };
     return { error: "Не удалось зарегистрироваться. Попробуйте ещё раз." };
   }
   // Если подтверждение email выключено, сессия создаётся сразу.
   if (data.session) redirect(nextPath(formData));
-  return { message: "Почти готово! Откройте письмо и перейдите по ссылке, чтобы подтвердить email." };
+  return { message: SIGNUP_SENT };
 }
 
 export async function logout() {

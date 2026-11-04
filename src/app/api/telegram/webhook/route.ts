@@ -1,3 +1,4 @@
+import { secretMatches } from "@/lib/secret";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { botCanPost, tg, type TgChat, type TgChatMember, type TgUser } from "@/lib/telegram";
 
@@ -21,7 +22,7 @@ type Update = {
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "";
 
 export async function POST(request: Request) {
-  if (request.headers.get("x-telegram-bot-api-secret-token") !== process.env.TELEGRAM_WEBHOOK_SECRET) {
+  if (!secretMatches(request.headers.get("x-telegram-bot-api-secret-token"), process.env.TELEGRAM_WEBHOOK_SECRET)) {
     return new Response("forbidden", { status: 403 });
   }
 

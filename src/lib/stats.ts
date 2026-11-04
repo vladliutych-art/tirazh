@@ -16,26 +16,41 @@ type Target = {
   social_accounts: { platform: string; external_id: string } | null;
 };
 
-// Не запускаем новый сбор, пока не закончился предыдущий.
+// Когда статистику проекта обновляли последний раз (по любому посту).
+export async function lastStatsUpdate(projectId: string) {
+  const { data } = await createAdminClient()
+    .from("post_stats")
+    .select("fetched_at, post_targets!inner(posts!inner(project_id))")
+    .eq("post_targets.posts.project_id", projectId)
+    .order("fetched_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data ? new Date(data.fetched_at) : null;
+}
+
+// Не запускаем новый общий сбор, пока не закончился предыдущий.
 let running: Promise<{ updated: number; errors: string[] }> | null = null;
 
-export function collectStats() {
+// Без projectId — по всем проектам (расписание), с projectId — только по одному (кнопка в аналитике).
+export function collectStats(projectId?: string) {
+  if (projectId) return collectStatsNow(projectId);
   running ??= collectStatsNow().finally(() => {
     running = null;
   });
   return running;
 }
 
-async function collectStatsNow() {
+async function collectStatsNow(projectId?: string) {
   const db = createAdminClient();
   const since = new Date(Date.now() - WINDOW_DAYS * 86_400_000).toISOString();
-  const { data } = await db
+  let query = db
     .from("post_targets")
-    .select("id, external_post_id, account_id, social_accounts(platform, external_id)")
+    .select("id, external_post_id, account_id, social_accounts(platform, external_id), posts!inner(project_id)")
     .eq("status", "published")
     .gte("published_at", since)
-    .not("external_post_id", "is", null)
-    .returns<Target[]>();
+    .not("external_post_id", "is", null);
+  if (projectId) query = query.eq("posts.project_id", projectId);
+  const { data } = await query.returns<Target[]>();
 
   // Группируем по аккаунту: один запрос к соцсети на канал.
   const byAccount = new Map<string, Target[]>();

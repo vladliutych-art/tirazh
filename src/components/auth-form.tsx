@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef } from "react";
 import type { AuthState } from "@/app/auth/actions";
 import { Logo } from "@/components/logo";
 
@@ -15,6 +15,11 @@ type Props = {
 export function AuthForm({ mode, action, initialError, next }: Props) {
   const [state, formAction, pending] = useActionState(action, initialError ? { error: initialError } : undefined);
   const isLogin = mode === "login";
+  // Время открытия формы: слишком быстрая отправка — признак бота.
+  const started = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (started.current) started.current.value = String(Date.now());
+  }, []);
 
   return (
     <div className="auth-glow relative mx-auto w-full max-w-sm">
@@ -30,6 +35,18 @@ export function AuthForm({ mode, action, initialError, next }: Props) {
       ) : (
         <form action={formAction} className="mt-6 space-y-4">
           {next && <input type="hidden" name="next" value={next} />}
+          {!isLogin && (
+            <>
+              <input ref={started} type="hidden" name="started" defaultValue="" />
+              {/* Ловушка для ботов: человек это поле не видит и не заполняет. */}
+              <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+                <label>
+                  Сайт
+                  <input name="website" type="text" tabIndex={-1} autoComplete="off" defaultValue="" />
+                </label>
+              </div>
+            </>
+          )}
           <label className="block">
             <span className="text-sm font-medium">Email</span>
             <input name="email" type="email" required autoComplete="email" className="input mt-1" />
