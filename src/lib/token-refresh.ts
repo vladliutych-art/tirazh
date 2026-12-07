@@ -48,11 +48,14 @@ export async function refreshExpiringTokens() {
     if (body.access_token) {
       await saveAccountToken(row.account_id, body.access_token);
       refreshed++;
-    } else if (body.error) {
-      // Meta отказала (доступ отозван, сменили пароль, токен уже истёк) — нужен новый токен.
+    } else if ((body.error as { code?: number } | undefined)?.code === 190) {
+      // Токен недействителен (доступ отозван, сменили пароль, токен уже истёк) — нужен новый.
+      // Остальные ошибки (лимиты, временный сбой, блокировка API) не отключают аккаунт: попробуем в следующий раз.
       await db.from("social_accounts").update({ is_active: false, inactive_reason: "token" }).eq("id", row.account_id);
       await notifyOwners(project_id, `⚠️ ${NAMES[platform]} ${title} отключился: не удалось продлить доступ. Подключите аккаунт заново, иначе посты туда не уйдут.`);
       revoked.push(`${platform} ${title}`);
+    } else if (body.error) {
+      console.error("token refresh: temporary error", platform, body.error);
     }
   }
   return { refreshed, revoked };
