@@ -1,14 +1,13 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { safeNextPath } from "@/lib/safe-next";
 import { createClient } from "@/lib/supabase/server";
 
 export type AuthState = { error?: string; message?: string } | undefined;
 
-// Куда вернуть после входа: только внутренние пути сайта.
 function nextPath(formData: FormData) {
-  const next = String(formData.get("next") ?? "");
-  return next.startsWith("/") && !next.startsWith("//") ? next : "/app";
+  return safeNextPath(String(formData.get("next") ?? ""));
 }
 
 function readCredentials(formData: FormData) {

@@ -1,5 +1,6 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNextPath } from "@/lib/safe-next";
 import { createClient } from "@/lib/supabase/server";
 
 // Сюда ведёт ссылка из письма подтверждения.
@@ -17,7 +18,6 @@ export async function GET(request: NextRequest) {
     ok = !(await supabase.auth.verifyOtp({ token_hash: tokenHash, type })).error;
   }
 
-  const next = searchParams.get("next") ?? "";
-  const target = next.startsWith("/") && !next.startsWith("//") ? next : "/app";
+  const target = safeNextPath(searchParams.get("next"));
   return NextResponse.redirect(new URL(ok ? target : "/login?error=confirm", origin));
 }
