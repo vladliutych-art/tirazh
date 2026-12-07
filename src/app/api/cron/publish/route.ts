@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   // Один запрос и «забирает» посты, и меняет статус: двойной публикации не будет.
   const { data: due, error } = await db
     .from("posts")
-    .update({ status: "publishing" })
+    .update({ status: "publishing", publish_started_at: new Date().toISOString() })
     .eq("status", "scheduled")
     .lte("scheduled_at", new Date().toISOString())
     // Без одобрения клиента (если согласование включено) пост не выходит.

@@ -142,9 +142,11 @@ export async function retryPost(_prev: ActionState, formData: FormData): Promise
   // Повторить может только тот, кто вправе править пост (RLS на update), — до публикации секретным ключом.
   const { data: claimed } = await supabase
     .from("posts")
-    .update({ status: "publishing" })
+    .update({ status: "publishing", publish_started_at: new Date().toISOString() })
     .eq("id", postId)
     .in("status", ["failed", "partial"])
+    // Пост на согласовании повторить нельзя — сначала его одобряет клиент.
+    .or("approval_status.is.null,approval_status.eq.approved")
     .select("id");
   if (!claimed?.length) return { error: "Пост уже публикуется или удалён — обновите страницу." };
   await publishPost(postId);
@@ -158,7 +160,7 @@ export async function publishScheduledNow(_prev: ActionState, formData: FormData
   // Забираем пост из очереди, только если он ещё запланирован (и он наш — RLS).
   const { data: claimed } = await supabase
     .from("posts")
-    .update({ status: "publishing" })
+    .update({ status: "publishing", publish_started_at: new Date().toISOString() })
     .eq("id", postId)
     .eq("status", "scheduled")
     .or("approval_status.is.null,approval_status.eq.approved")
