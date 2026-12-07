@@ -41,7 +41,7 @@ async function CalendarContent({ searchParams }: Pick<PageProps<"/app/calendar">
   const view = sp.view === "week" ? "week" : "month";
   // Без явного выбора вид решает браузер: на телефоне — неделя списком.
   const viewChosen = sp.view === "week" || sp.view === "month";
-  const anchor = typeof sp.d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.d) ? sp.d : new Date().toISOString().slice(0, 10);
+  const anchor = typeof sp.d === "string" && isDay(sp.d) ? sp.d : new Date().toISOString().slice(0, 10);
 
   // Берём с запасом ±45 дней: точная разбивка по местным дням — в браузере.
   const center = new Date(`${anchor}T12:00:00Z`).getTime();
@@ -75,4 +75,11 @@ async function CalendarContent({ searchParams }: Pick<PageProps<"/app/calendar">
 
 function firstPublished(p: Row) {
   return p.post_targets.map((t) => t.published_at).filter((x): x is string => !!x).sort()[0] ?? null;
+}
+
+// Настоящая дата ГГГГ-ММ-ДД: `2026-13-01` или `2026-02-31` из адреса не должны ронять страницу.
+function isDay(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T12:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);
 }

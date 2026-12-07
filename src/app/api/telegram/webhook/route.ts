@@ -26,8 +26,8 @@ export async function POST(request: Request) {
     return new Response("forbidden", { status: 403 });
   }
 
-  const update = (await request.json()) as Update;
   try {
+    const update = (await request.json()) as Update;
     if (update.my_chat_member) await onBotMembershipChange(update.my_chat_member);
     else if (update.message?.chat.type === "private") await onPrivateMessage(update.message);
   } catch (err) {
